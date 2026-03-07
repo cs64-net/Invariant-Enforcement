@@ -16,7 +16,7 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 
-from dcm_pfsense_apt_manager.web.app import app
+from dcm_pfsense_apt_manager.web.app import app, socketio
 
 # Support Docker environment variable for data directory
 DATA_DIR = os.getenv('DCM_DATA_DIR', str(Path.home() / '.dcm-apt-manager'))
@@ -29,7 +29,7 @@ if __name__ == '__main__':
     print("=" * 60)
     print("DCM Pfsense APT Manager - Web Interface")
     print("=" * 60)
-    print(f"\n🌐 Starting web server on http://0.0.0.0:5000")
+    print(f"\n🌐 Starting web server on http://0.0.0.0:8001")
     print(f"📁 Configuration directory: {DEFAULT_CONFIG_DIR}")
     print(f"\n🔐 Default credentials:")
     print(f"   Username: admin")
@@ -39,7 +39,7 @@ if __name__ == '__main__':
     print("=" * 60 + "\n")
     
     try:
-        app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
+        socketio.run(app, host='0.0.0.0', port=8001, debug=False, allow_unsafe_werkzeug=True)
     except KeyboardInterrupt:
         print("\n\n👋 Shutting down gracefully...")
         sys.exit(0)

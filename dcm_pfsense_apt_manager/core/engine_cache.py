@@ -42,10 +42,15 @@ class EngineCache:
         self._engines: Dict[str, MonitoringEngine] = {}
         self._failures: Dict[str, float] = {}
         self._task_queue = None
+        self._app = None
 
     def set_task_queue(self, task_queue) -> None:
         """Attach a TaskQueue so engines log automatic operations."""
         self._task_queue = task_queue
+
+    def set_app(self, app) -> None:
+        """Attach the Flask app so engines can emit SocketIO events."""
+        self._app = app
 
     # ------------------------------------------------------------------
     # Public API
@@ -141,6 +146,8 @@ class EngineCache:
         return MonitoringEngine(pfsense_client, config_manager, settings, change_logger)
 
     def _attach_task_queue(self, engine: MonitoringEngine, fw_id: str) -> None:
-        """Attach the shared task queue to an engine if available."""
+        """Attach the shared task queue and Flask app to an engine if available."""
         if self._task_queue is not None:
             engine.set_task_queue(self._task_queue, fw_id)
+        if self._app is not None:
+            engine.set_app(self._app)

@@ -98,12 +98,49 @@ class MonitoringEngine:
         self._task_queue = None
         self._firewall_id = None
         
+        # Flask app reference for accessing SocketIO (set via set_app())
+        self._app = None
+        
+        # Track last known baseline match state per firewall
+        # None = unknown/first scan, True = matches baseline, False = drift
+        self._previous_baseline_match: Dict[str, Optional[bool]] = {}
+        
         logger.info("Initialized MonitoringEngine")
     
     def set_task_queue(self, task_queue, firewall_id: str) -> None:
         """Attach a TaskQueue so automatic operations are logged as tasks."""
         self._task_queue = task_queue
         self._firewall_id = firewall_id
+
+    def set_app(self, app) -> None:
+        """Attach the Flask app so the engine can access SocketIO for event emission."""
+        self._app = app
+
+    def _emit_baseline_event(self, fw_id: str, fw_name: str, event_type: str) -> None:
+        """Emit a baseline drift or restore event via SocketIO.
+
+        Args:
+            fw_id: Firewall identifier.
+            fw_name: Firewall display name.
+            event_type: Either ``'baseline_drift'`` or ``'baseline_restore'``.
+        """
+        try:
+            socketio = None
+            if self._app is not None:
+                socketio = self._app.config.get('socketio')
+            if socketio is None:
+                logger.warning("SocketIO unavailable — cannot emit %s for firewall %s", event_type, fw_id)
+                return
+            payload = {
+                'firewall_id': fw_id,
+                'firewall_name': fw_name,
+                'timestamp': datetime.utcnow().isoformat() + 'Z',
+            }
+            socketio.emit(event_type, payload)
+            logger.info("Emitted %s event for firewall %s (%s)", event_type, fw_id, fw_name)
+        except Exception as e:
+            logger.warning("Failed to emit %s for firewall %s: %s", event_type, fw_id, e)
+
 
     def _log_auto_task(self, task_type_str: str, success: bool, result=None, error=None, started_at=None, task_id=None):
         """Log an automatic operation as a completed task in the queue.
@@ -381,6 +418,27 @@ class MonitoringEngine:
             if diff.has_changes and self.settings.sound_enabled:
                 self._trigger_sound('drift')
                 logger.info("Drift detection sound triggered")
+            
+            # --- Baseline state-transition detection (for central dashboard) ---
+            if self._firewall_id:
+                _current_matches = not diff.has_changes
+                _prev = self._previous_baseline_match.get(self._firewall_id)
+                if _prev is not None and _prev != _current_matches:
+                    _fw_name = self._firewall_id
+                    try:
+                        if self._app is not None:
+                            _registry = self._app.config.get('firewall_registry')
+                            if _registry:
+                                _profile = _registry.get_firewall(self._firewall_id)
+                                if _profile:
+                                    _fw_name = _profile.name
+                    except Exception:
+                        pass
+                    if _current_matches:
+                        self._emit_baseline_event(self._firewall_id, _fw_name, 'baseline_restore')
+                    else:
+                        self._emit_baseline_event(self._firewall_id, _fw_name, 'baseline_drift')
+                self._previous_baseline_match[self._firewall_id] = _current_matches
             
             # Update last scan time
             self._last_scan_time = datetime.utcnow()
@@ -751,6 +809,31 @@ class MonitoringEngine:
                                     
                                     # Complete the IN_PROGRESS task (or create new if no task_id)
                                     self._log_auto_task("scan", scan_result.success, result=scan_result, error=scan_result.error if not scan_result.success else None, started_at=scan_started, task_id=scan_task_id)
+                                    
+                                    # --- Baseline state-transition detection ---
+                                    if scan_result.success and scan_result.diff is not None and self._firewall_id:
+                                        _current_matches = not scan_result.diff.has_changes
+                                        _prev = self._previous_baseline_match.get(self._firewall_id)
+                                        # Emit events only on state transitions
+                                        if _prev is not None and _prev != _current_matches:
+                                            # Resolve firewall display name
+                                            _fw_name = self._firewall_id
+                                            try:
+                                                if self._app is not None:
+                                                    _registry = self._app.config.get('firewall_registry')
+                                                    if _registry:
+                                                        _profile = _registry.get_firewall(self._firewall_id)
+                                                        if _profile:
+                                                            _fw_name = _profile.name
+                                            except Exception:
+                                                pass
+                                            if _current_matches:
+                                                # Was drifted, now matches → restore
+                                                self._emit_baseline_event(self._firewall_id, _fw_name, 'baseline_restore')
+                                            else:
+                                                # Was matching, now drifted → drift
+                                                self._emit_baseline_event(self._firewall_id, _fw_name, 'baseline_drift')
+                                        self._previous_baseline_match[self._firewall_id] = _current_matches
                                     
                                     # Check if enforcement is needed
                                     if scan_result.success and scan_result.diff and scan_result.diff.has_changes:

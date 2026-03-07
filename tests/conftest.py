@@ -36,7 +36,7 @@ import werkzeug.security as _ws  # noqa: E402
 _orig_gen = _ws.generate_password_hash
 
 
-def _compat_gen(password, method="pbkdf2:sha256", salt_length=16):
+def _compat_gen(password, method="pbkdf2:sha256:1000", salt_length=16):
     return _orig_gen(password, method=method, salt_length=salt_length)
 
 

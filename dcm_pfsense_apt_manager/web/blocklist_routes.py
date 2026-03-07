@@ -20,21 +20,12 @@ _blocklist_manager = None
 
 @blocklist_bp.before_request
 def require_auth():
-    """Require authentication for all blocklist routes."""
-    from dcm_pfsense_apt_manager.web.app import users
-    from werkzeug.security import check_password_hash
-
-    auth_header = request.authorization
-    if auth_header:
-        username = auth_header.username
-        password = auth_header.password
-        if username in users and check_password_hash(users.get(username), password):
-            return None  # Auth OK
-
-    response = jsonify({'error': 'Unauthorized access'})
-    response.status_code = 401
-    response.headers['WWW-Authenticate'] = 'Basic realm="Login Required"'
-    return response
+    """Require session authentication for all blocklist routes."""
+    from flask import session, redirect, url_for
+    if not session.get('user_id'):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'Unauthorized access'}), 401
+        return redirect(url_for('auth.login'))
 
 
 def _get_deps():

@@ -21,9 +21,9 @@ RUN mkdir -p /data
 ENV PYTHONUNBUFFERED=1
 ENV DCM_DATA_DIR=/data
 
-EXPOSE 5000
+EXPOSE 8001
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import requests; requests.get('http://localhost:5000/api/health')" || exit 1
+    CMD python -c "import requests; requests.get('http://localhost:8001/api/health')" || exit 1
 
 CMD ["python", "web.py"]

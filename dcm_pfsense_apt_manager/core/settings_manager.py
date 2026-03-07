@@ -52,6 +52,8 @@ class Settings:
     syslog_level: str = "info"  # info, warning, critical
     # Sound settings
     sound_enabled: bool = True  # Sound alerts for drift/enforcement
+    # Central dashboard baseline sound alerts (independent of per-firewall sound_enabled)
+    central_baseline_sound_enabled: bool = True
     # Configuration monitoring settings (independent of session monitoring)
     config_monitoring_enabled: bool = False  # Enable config scanning and change detection
     # Session monitoring settings
@@ -221,6 +223,7 @@ class SettingsManager:
             # Sound settings
             if 'sound' in data:
                 flat_data['sound_enabled'] = data['sound'].get('enabled', True)
+                flat_data['central_baseline_sound_enabled'] = data['sound'].get('central_baseline_alerts_enabled', True)
             
             # Config monitoring settings
             if 'config_monitoring' in data:
@@ -341,7 +344,8 @@ class SettingsManager:
                 'level': settings.syslog_level
             },
             'sound': {
-                'enabled': settings.sound_enabled
+                'enabled': settings.sound_enabled,
+                'central_baseline_alerts_enabled': settings.central_baseline_sound_enabled
             },
             'config_monitoring': {
                 'enabled': settings.config_monitoring_enabled

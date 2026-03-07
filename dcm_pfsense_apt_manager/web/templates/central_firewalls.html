@@ -30,7 +30,7 @@
     .result-count { font-size: 0.8rem; color: rgba(255,255,255,0.4); }
 
     /* ── Firewall cards ── */
-    .fw-card { border-radius: 16px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.04); backdrop-filter: blur(12px); transition: all 0.35s cubic-bezier(0.4,0,0.2,1); cursor: pointer; overflow: hidden; }
+    .fw-card { border-radius: 16px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.04); backdrop-filter: blur(12px); transition: all 0.35s cubic-bezier(0.4,0,0.2,1); cursor: pointer; overflow: visible; }
     .fw-card:hover { transform: translateY(-6px); border-color: rgba(102,126,234,0.4); box-shadow: 0 12px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(102,126,234,0.2); }
     .fw-card.drift { border-left: 3px solid #dc3545; }
     .fw-card.healthy { border-left: 3px solid #198754; }
@@ -97,10 +97,18 @@
     /* ── Dropdown ── */
     .fw-menu-btn { background: none; border: none; color: rgba(255,255,255,0.4); padding: 0.25rem; border-radius: 8px; transition: all 0.2s; }
     .fw-menu-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .fw-card .dropdown-item { color: rgba(255,255,255,0.85); padding: 0.5rem 1rem; }
+    .fw-card .dropdown-item:hover, .fw-card .dropdown-item:focus { background: rgba(102,126,234,0.2); color: #fff; }
+    .fw-card .dropdown-divider { border-color: rgba(255,255,255,0.1); }
+    /* Floating dropdown clone rendered on body */
+    .fw-dropdown-clone { position: fixed; background: #1e2233; border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 12px 40px rgba(0,0,0,0.7); border-radius: 8px; z-index: 9999; padding: 0.5rem 0; min-width: 200px; display: none; }
+    .fw-dropdown-clone a { display: flex; align-items: center; padding: 0.5rem 1rem; color: rgba(255,255,255,0.85); text-decoration: none; font-size: 0.875rem; white-space: nowrap; }
+    .fw-dropdown-clone a:hover { background: rgba(102,126,234,0.2); color: #fff; }
+    .fw-dropdown-clone hr { border-color: rgba(255,255,255,0.1); margin: 0.25rem 0; }
 
     /* ── Empty state ── */
-    .empty-state { text-align: center; padding: 4rem 2rem; }
-    .empty-state i { font-size: 4rem; color: rgba(255,255,255,0.1); margin-bottom: 1.5rem; }
+    .empty-state { text-align: center; padding: 2rem; }
+    .empty-state i { font-size: 2.5rem; color: rgba(255,255,255,0.1); margin-bottom: 0.75rem; }
 
     /* ── No results ── */
     .no-results { display: none; text-align: center; padding: 3rem; color: rgba(255,255,255,0.35); }
@@ -155,6 +163,9 @@
                     <li><a class="dropdown-item" href="javascript:void(0)" onclick="event.stopPropagation(); confirmBulk('scan')"><i class="bi bi-search me-2 text-primary"></i>Scan All Now</a></li>
                 </ul>
             </div>
+            <button class="btn btn-outline-light btn-sm" onclick="location.reload()" style="border-color:rgba(255,255,255,0.15);">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
             <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addFirewallModal">
                 <i class="bi bi-plus-lg me-1"></i>Add Firewall
             </button>
@@ -207,8 +218,8 @@
                     <div class="fw-host">{{ fw.host | replace('https://', '') | replace('http://', '') }}</div>
                 </div>
                 <div class="dropdown" onclick="event.stopPropagation()">
-                    <button class="fw-menu-btn" data-bs-toggle="dropdown"><i class="bi bi-three-dots-vertical"></i></button>
-                    <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-end">
+                    <button class="fw-menu-btn" onclick="event.preventDefault(); event.stopPropagation(); openFwMenu(this, '{{ fw.id }}')"><i class="bi bi-three-dots-vertical"></i></button>
+                    <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-end" style="display:none !important;" id="fwmenu-{{ fw.id }}">
                         <li><a class="dropdown-item" href="/fw/{{ fw.id }}/"><i class="bi bi-speedometer2 me-2"></i>Dashboard</a></li>
                         <li><a class="dropdown-item" href="/fw/{{ fw.id }}/settings"><i class="bi bi-gear me-2"></i>Settings</a></li>
                         <li><a class="dropdown-item" href="/fw/{{ fw.id }}/baseline"><i class="bi bi-archive me-2"></i>Baselines</a></li>
@@ -256,9 +267,9 @@
 {% else %}
 <div class="empty-state fade-in-up">
     <i class="bi bi-hdd-rack d-block"></i>
-    <h3 class="text-muted mb-2">No firewalls configured</h3>
-    <p class="text-muted mb-4">Add your first pfSense firewall to get started.</p>
-    <button class="btn btn-primary btn-lg" data-bs-toggle="modal" data-bs-target="#addFirewallModal">
+    <h5 class="text-muted mb-1">No firewalls configured</h5>
+    <p class="text-muted mb-3" style="font-size:0.85rem;">Add your first pfSense firewall to get started.</p>
+    <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addFirewallModal">
         <i class="bi bi-plus-circle me-1"></i>Add Firewall
     </button>
 </div>
@@ -298,6 +309,20 @@
                         <input type="text" class="form-control" id="fw_notes" placeholder="e.g. Main office, Branch #2">
                     </div>
                     <div id="addFwResult" class="mb-3"></div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="fw_capture_baseline" checked>
+                        <label class="form-check-label small" for="fw_capture_baseline" style="color:rgba(255,255,255,0.7);">
+                            <i class="bi bi-archive me-1"></i>Capture first baseline
+                            <span class="ms-1" data-bs-toggle="tooltip" data-bs-placement="right" title="Captures a snapshot of your firewall's current configuration as the known-good baseline" style="cursor:help; color:rgba(255,255,255,0.4);"><i class="bi bi-question-circle"></i></span>
+                        </label>
+                    </div>
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" id="fw_enable_monitoring" checked>
+                        <label class="form-check-label small" for="fw_enable_monitoring" style="color:rgba(255,255,255,0.7);">
+                            <i class="bi bi-activity me-1"></i>Enable monitoring
+                            <span class="ms-1" data-bs-toggle="tooltip" data-bs-placement="right" title="Starts continuous scanning to detect configuration changes against the baseline" style="cursor:help; color:rgba(255,255,255,0.4);"><i class="bi bi-question-circle"></i></span>
+                        </label>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer" style="border-top:1px solid rgba(255,255,255,0.08);">
@@ -384,7 +409,104 @@
 {% endblock %}
 
 {% block extra_js %}
+<!-- Socket.IO Client (Task 5.1) -->
+<script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+
+<!-- ══════════ Toast Container for Baseline Alerts (Task 5.3) ══════════ -->
+<div id="baselineToastContainer" class="position-fixed top-0 end-0 p-3" style="z-index:1100;"></div>
+
+<!-- ══════════ Connection Status Indicator (Task 5.5) ══════════ -->
+<div id="wsConnectionIndicator" class="position-fixed bottom-0 start-0 p-3" style="z-index:1100; display:none;">
+    <div class="d-flex align-items-center gap-2 px-3 py-2" style="background:rgba(30,30,40,0.95); border:1px solid rgba(255,255,255,0.1); border-radius:10px; font-size:0.8rem;">
+        <span id="wsIndicatorIcon"></span>
+        <span id="wsIndicatorText" style="color:rgba(255,255,255,0.7);"></span>
+    </div>
+</div>
+
+<!-- ══════════ Drift Sound (Task 5.2) — DOM element like base.html ══════════ -->
+<audio id="centralDriftSound" preload="auto" crossorigin="anonymous">
+    <source src="/sounds/no-auth-change.mp3" type="audio/mpeg">
+</audio>
+
 <script>
+// ══════════════════════════════════════════════════════════════════════
+// Custom fixed-position dropdown for firewall cards
+// ══════════════════════════════════════════════════════════════════════
+var _activeFwMenu = null;
+
+function openFwMenu(btn, fwId) {
+    closeFwMenu();
+    var srcMenu = document.getElementById('fwmenu-' + fwId);
+    if (!srcMenu) return;
+
+    var clone = document.createElement('div');
+    clone.className = 'fw-dropdown-clone';
+    clone.id = 'fw-dropdown-active';
+
+    // Copy menu items as simple links
+    var items = srcMenu.querySelectorAll('.dropdown-item, .dropdown-divider');
+    items.forEach(function(item) {
+        if (item.classList.contains('dropdown-divider')) {
+            clone.appendChild(document.createElement('hr'));
+        } else {
+            var a = document.createElement('a');
+            a.href = item.href;
+            a.innerHTML = item.innerHTML;
+            a.className = item.className.replace('dropdown-item', '').trim();
+            if (item.onclick) {
+                a.onclick = function(e) {
+                    e.stopPropagation();
+                    closeFwMenu();
+                    item.onclick.call(item, e);
+                    return false;
+                };
+            } else {
+                a.onclick = function(e) { e.stopPropagation(); };
+            }
+            clone.appendChild(a);
+        }
+    });
+
+    document.body.appendChild(clone);
+
+    // Position relative to the button
+    var rect = btn.getBoundingClientRect();
+    clone.style.display = 'block';
+    var menuW = clone.offsetWidth;
+    var menuH = clone.offsetHeight;
+    var left = rect.right - menuW;
+    var top = rect.bottom + 4;
+
+    // Keep within viewport
+    if (left < 8) left = 8;
+    if (top + menuH > window.innerHeight - 8) top = rect.top - menuH - 4;
+
+    clone.style.left = left + 'px';
+    clone.style.top = top + 'px';
+
+    _activeFwMenu = clone;
+
+    // Close on any click outside
+    setTimeout(function() {
+        document.addEventListener('click', _closeFwMenuHandler, true);
+        document.addEventListener('scroll', closeFwMenu, true);
+    }, 0);
+}
+
+function _closeFwMenuHandler(e) {
+    if (_activeFwMenu && !_activeFwMenu.contains(e.target)) {
+        closeFwMenu();
+    }
+}
+
+function closeFwMenu() {
+    var el = document.getElementById('fw-dropdown-active');
+    if (el) el.remove();
+    _activeFwMenu = null;
+    document.removeEventListener('click', _closeFwMenuHandler, true);
+    document.removeEventListener('scroll', closeFwMenu, true);
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // State
 // ══════════════════════════════════════════════════════════════════════
@@ -775,7 +897,7 @@ function addFirewall() {
     const result = document.getElementById('addFwResult');
     btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Adding...';
     fetch('/api/firewalls/add', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: document.getElementById('fw_name').value, host: document.getElementById('fw_host').value, username: document.getElementById('fw_username').value, password: document.getElementById('fw_password').value, notes: document.getElementById('fw_notes').value })
+        body: JSON.stringify({ name: document.getElementById('fw_name').value, host: document.getElementById('fw_host').value, username: document.getElementById('fw_username').value, password: document.getElementById('fw_password').value, notes: document.getElementById('fw_notes').value, capture_baseline: document.getElementById('fw_capture_baseline').checked, enable_monitoring: document.getElementById('fw_enable_monitoring').checked })
     }).then(r => r.json()).then(data => {
         if (data.success) window.location.reload();
         else { result.innerHTML = '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + data.error + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Add'; }
@@ -811,5 +933,241 @@ function removeFirewall() {
 
 // Initialize Bootstrap tooltips
 document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el));
+
+// ══════════════════════════════════════════════════════════════════════
+// Task 5.1 — Socket.IO Client Setup
+// ══════════════════════════════════════════════════════════════════════
+let _socket = null;
+let _reconnectAttempts = 0;
+const MAX_RECONNECT_FAILURES = 5;
+let _wsPollingFallback = false;
+
+function initSocketIO() {
+    if (typeof io === 'undefined') {
+        console.warn('Socket.IO client library not loaded');
+        return;
+    }
+    _socket = io({
+        transports: ['websocket', 'polling'],
+        reconnectionDelayMax: 30000
+    });
+
+    _socket.on('connect', onSocketConnect);
+    _socket.on('disconnect', onSocketDisconnect);
+    _socket.on('connect_error', onSocketConnectError);
+    _socket.on('baseline_drift', onBaselineDrift);
+    _socket.on('baseline_restore', onBaselineRestore);
+    _socket.on('baseline_status', onBaselineStatusSync);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Task 5.2 — Sound Player (matches base.html pattern)
+// ══════════════════════════════════════════════════════════════════════
+let _soundEnabled = true;
+
+// Central dashboard only plays drift sound (no-auth-change.mp3).
+// remediation.mp3 is exclusively for the individual firewall dashboard.
+// Uses the DOM <audio> element embedded in the page (same approach as base.html).
+
+function loadSoundPreference() {
+    fetch('/api/global-settings')
+        .then(r => r.json())
+        .then(data => {
+            _soundEnabled = data.central_baseline_sound_enabled !== false;
+        })
+        .catch(() => {});
+}
+
+function playSound() {
+    if (!_soundEnabled) return;
+    var audio = document.getElementById('centralDriftSound');
+    if (audio) {
+        audio.currentTime = 0;
+        audio.play().catch(function(e) { console.log('Sound blocked:', e); });
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Task 5.3 — Toast Notification System
+// ══════════════════════════════════════════════════════════════════════
+function showBaselineToast(fwName, isDrift) {
+    var container = document.getElementById('baselineToastContainer');
+    if (!container) return;
+
+    var toastId = 'btoast-' + Date.now();
+    var icon = isDrift ? '⚠️' : '✅';
+    var message = isDrift ? 'Baseline Drift Detected' : 'Baseline Restored';
+    var bgClass = isDrift ? 'rgba(220,53,69,0.15)' : 'rgba(25,135,84,0.15)';
+    var borderColor = isDrift ? 'rgba(220,53,69,0.3)' : 'rgba(25,135,84,0.3)';
+    var textColor = isDrift ? '#ff6b6b' : '#38ef7d';
+
+    var toastHtml = '<div id="' + toastId + '" class="toast align-items-center border-0 mb-2" role="alert" ' +
+        'style="background:' + bgClass + '; border:1px solid ' + borderColor + ' !important; border-radius:12px; min-width:300px;">' +
+        '<div class="d-flex">' +
+        '<div class="toast-body" style="color:' + textColor + ';">' +
+        '<strong>' + icon + ' ' + message + '</strong><br>' +
+        '<span style="font-size:0.85rem; opacity:0.8;">' + escapeHtml(fwName) + '</span>' +
+        '</div>' +
+        '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>' +
+        '</div></div>';
+
+    container.insertAdjacentHTML('beforeend', toastHtml);
+    var toastEl = document.getElementById(toastId);
+    var bsToast = new bootstrap.Toast(toastEl, { autohide: true, delay: 8000 });
+    bsToast.show();
+    toastEl.addEventListener('hidden.bs.toast', function() { toastEl.remove(); });
+}
+
+function escapeHtml(str) {
+    var div = document.createElement('div');
+    div.appendChild(document.createTextNode(str));
+    return div.innerHTML;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Task 5.4 — Card Status Updater
+// ══════════════════════════════════════════════════════════════════════
+function updateCardBaseline(fwId, isDrift) {
+    var card = document.getElementById('card-' + fwId);
+    if (!card) return;
+
+    // Update card border accent
+    card.classList.remove('drift', 'healthy');
+    card.classList.add(isDrift ? 'drift' : 'healthy');
+
+    // Update baseline status pill
+    var pillBase = document.getElementById('pill-base-' + fwId);
+    if (pillBase) {
+        if (isDrift) {
+            pillBase.className = 'status-pill danger';
+            pillBase.innerHTML = '<span class="dot dot-red dot-pulse"></span> Baseline Drift';
+        } else {
+            pillBase.className = 'status-pill active';
+            pillBase.innerHTML = '<span class="dot dot-green"></span> Baseline Match';
+        }
+    }
+
+    // Update the status cache so filters/summary stay consistent
+    if (_statusCache[fwId]) {
+        _statusCache[fwId].baseline_match = !isDrift;
+    }
+}
+
+function updateSummaryDriftCount(delta) {
+    var el = document.getElementById('sumDrift');
+    if (!el) return;
+    var current = parseInt(el.textContent) || 0;
+    var newVal = Math.max(0, current + delta);
+    el.textContent = newVal;
+
+    // Also update filter counts
+    updateFilterCounts();
+    filterFirewalls();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Task 5.5 — Connection Resilience
+// ══════════════════════════════════════════════════════════════════════
+function showConnectionIndicator(text, icon, color) {
+    var indicator = document.getElementById('wsConnectionIndicator');
+    var iconEl = document.getElementById('wsIndicatorIcon');
+    var textEl = document.getElementById('wsIndicatorText');
+    if (!indicator || !iconEl || !textEl) return;
+    iconEl.innerHTML = icon;
+    textEl.textContent = text;
+    textEl.style.color = color || 'rgba(255,255,255,0.7)';
+    indicator.style.display = '';
+}
+
+function hideConnectionIndicator() {
+    var indicator = document.getElementById('wsConnectionIndicator');
+    if (indicator) indicator.style.display = 'none';
+}
+
+function onSocketConnect() {
+    _reconnectAttempts = 0;
+    _wsPollingFallback = false;
+    hideConnectionIndicator();
+    // Request full status sync on connect/reconnect
+    if (_socket) {
+        _socket.emit('request_baseline_status');
+    }
+}
+
+function onSocketDisconnect() {
+    showConnectionIndicator(
+        'Reconnecting...',
+        '<span class="spinner-border spinner-border-sm" style="width:0.75rem;height:0.75rem;"></span>',
+        '#ffc107'
+    );
+}
+
+function onSocketConnectError() {
+    _reconnectAttempts++;
+    if (_reconnectAttempts >= MAX_RECONNECT_FAILURES) {
+        _wsPollingFallback = true;
+        showConnectionIndicator(
+            'Live alerts unavailable',
+            '<i class="bi bi-wifi-off" style="color:#ff6b6b;"></i>',
+            '#ff6b6b'
+        );
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// WebSocket Event Handlers
+// ══════════════════════════════════════════════════════════════════════
+function onBaselineDrift(data) {
+    if (!data || !data.firewall_id) return;
+    var fwId = data.firewall_id;
+    var fwName = data.firewall_name || fwId;
+
+    // Play drift sound
+    playSound();
+
+    // Show toast notification
+    showBaselineToast(fwName, true);
+
+    // Update card status
+    updateCardBaseline(fwId, true);
+
+    // Update summary drift count (+1)
+    updateSummaryDriftCount(1);
+}
+
+function onBaselineRestore(data) {
+    if (!data || !data.firewall_id) return;
+    var fwId = data.firewall_id;
+    var fwName = data.firewall_name || fwId;
+
+    // No sound on central dashboard for restore — remediation.mp3
+    // only plays on the individual firewall dashboard.
+
+    // Show toast notification
+    showBaselineToast(fwName, false);
+
+    // Update card status
+    updateCardBaseline(fwId, false);
+
+    // Update summary drift count (-1)
+    updateSummaryDriftCount(-1);
+}
+
+function onBaselineStatusSync(data) {
+    // Reconcile all firewall cards with current state from server
+    if (!data || !data.firewalls) return;
+    data.firewalls.forEach(function(fw) {
+        if (!fw.firewall_id) return;
+        updateCardBaseline(fw.firewall_id, !!fw.has_drift);
+    });
+    // Refresh summary after full sync
+    updateSummary();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Initialize WebSocket
+// ══════════════════════════════════════════════════════════════════════
+loadSoundPreference();
+initSocketIO();
 </script>
 {% endblock %}

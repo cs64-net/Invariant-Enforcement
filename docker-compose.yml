@@ -1,12 +1,12 @@
 services:
-  # Web Interface Service
-  dcm-web:
+  invariant-enforcement:
     build: .
-    container_name: dcm-apt-manager-web
+    container_name: invariant_enforcement
     ports:
-      - "${WEB_PORT:-8080}:5000"
+      - "${WEB_PORT:-8001}:8001"
     volumes:
-      - dcm-data:/data
+      - invariant-data:/data
+      - invariant-config:/app/config
       - ./logs:/app/logs
     environment:
       - DCM_DATA_DIR=${DCM_DATA_DIR:-/data}
@@ -14,18 +14,20 @@ services:
     command: python web.py
     restart: unless-stopped
     networks:
-      - dcm-network
+      - invariant-network
     healthcheck:
-      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:5000/api/health')"]
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8001/api/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 10s
 
 volumes:
-  dcm-data:
+  invariant-data:
+    driver: local
+  invariant-config:
     driver: local
 
 networks:
-  dcm-network:
+  invariant-network:
     driver: bridge

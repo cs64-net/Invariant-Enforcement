@@ -19,22 +19,12 @@ logger = logging.getLogger(__name__)
 
 @fw_bp.before_request
 def require_auth():
-    """Require authentication for all firewall-scoped routes."""
-    from dcm_pfsense_apt_manager.web.app import users
-    from werkzeug.security import check_password_hash
-    
-    auth_header = request.authorization
-    if auth_header:
-        username = auth_header.username
-        password = auth_header.password
-        if username in users and check_password_hash(users.get(username), password):
-            return None  # Auth OK
-    
-    # Return 401 with WWW-Authenticate header to trigger browser login prompt
-    response = jsonify({'error': 'Unauthorized access'})
-    response.status_code = 401
-    response.headers['WWW-Authenticate'] = 'Basic realm="Login Required"'
-    return response
+    """Require session authentication for all firewall-scoped routes."""
+    from flask import session, redirect, url_for
+    if not session.get('user_id'):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'Unauthorized access'}), 401
+        return redirect(url_for('auth.login'))
 
 
 def _get_app_deps():
@@ -416,6 +406,9 @@ def fw_start_monitoring(fw_id):
         if tq:
             engine.set_task_queue(tq, fw_id)
 
+        # Attach Flask app so engine can emit SocketIO events
+        engine.set_app(current_app._get_current_object())
+
         # Step 5: Store and start
         with _fw_engines_lock:
             _fw_engines[fw_id] = engine
@@ -552,6 +545,7 @@ def fw_reconnect(fw_id):
         config_manager = ConfigurationManager(str(firewall_registry.get_baseline_dir(fw_id)))
         change_logger = ChangeLogger(str(firewall_registry.get_log_file(fw_id)))
         engine = MonitoringEngine(pfsense_client, config_manager, settings, change_logger)
+        engine.set_app(current_app._get_current_object())
         with _fw_engines_lock:
             _fw_engines[fw_id] = engine
         if was_running:

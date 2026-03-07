@@ -3,60 +3,170 @@
 {% block title %}Settings - Invariant Enforcement{% endblock %}
 
 {% block content %}
-<div class="row mb-3">
-    <div class="col-12">
-        <h1 class="mb-3"><i class="bi bi-gear me-2"></i>Settings</h1>
+<div class="d-flex align-items-center mb-4">
+    <i class="bi bi-gear" style="font-size:1.75rem;color:#667eea;margin-right:0.75rem;"></i>
+    <div>
+        <h4 class="mb-0 fw-bold" style="color:#fff;">Settings</h4>
+        <span class="text-muted" style="font-size:0.8rem;">Global configuration for Invariant Enforcement</span>
     </div>
 </div>
 
-<div class="row">
-    <div class="col-md-8 col-lg-6">
-        <div class="card">
-            <div class="card-header"><i class="bi bi-cpu me-2"></i>Concurrency Settings</div>
+<div class="row g-4">
+    <!-- Concurrency -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-cpu me-2"></i>Concurrency</div>
             <div class="card-body">
-                <div class="mb-3">
-                    <label for="settMaxWorkers" class="form-label">Max Worker Threads <small class="text-muted">(1–32)</small></label>
-                    <input type="number" class="form-control" id="settMaxWorkers" min="1" max="32" value="4">
-                    <small class="text-muted">Number of concurrent task execution threads</small>
+                <div class="row g-3">
+                    <div class="col-sm-6">
+                        <label for="settMaxWorkers" class="form-label small fw-semibold">Max Workers <small class="text-muted">(1–32)</small></label>
+                        <input type="number" class="form-control" id="settMaxWorkers" min="1" max="32" value="4">
+                        <small class="text-muted">Concurrent task threads</small>
+                    </div>
+                    <div class="col-sm-6">
+                        <label for="settMaxQueueSize" class="form-label small fw-semibold">Queue Size <small class="text-muted">(10–1000)</small></label>
+                        <input type="number" class="form-control" id="settMaxQueueSize" min="10" max="1000" value="100">
+                        <small class="text-muted">Max queued tasks</small>
+                    </div>
+                    <div class="col-sm-6">
+                        <label for="settTaskTimeout" class="form-label small fw-semibold">Timeout (s) <small class="text-muted">(30–3600)</small></label>
+                        <input type="number" class="form-control" id="settTaskTimeout" min="30" max="3600" value="300">
+                        <small class="text-muted">Per-task time limit</small>
+                    </div>
+                    <div class="col-sm-6">
+                        <label for="settMaxTaskHistory" class="form-label small fw-semibold">History <small class="text-muted">(100–10000)</small></label>
+                        <input type="number" class="form-control" id="settMaxTaskHistory" min="100" max="10000" value="3000">
+                        <small class="text-muted">Completed tasks kept</small>
+                    </div>
                 </div>
-                <div class="mb-3">
-                    <label for="settMaxQueueSize" class="form-label">Max Queue Size <small class="text-muted">(10–1000)</small></label>
-                    <input type="number" class="form-control" id="settMaxQueueSize" min="10" max="1000" value="100">
-                    <small class="text-muted">Maximum number of tasks that can be queued</small>
-                </div>
-                <div class="mb-3">
-                    <label for="settTaskTimeout" class="form-label">Task Timeout (seconds) <small class="text-muted">(30–3600)</small></label>
-                    <input type="number" class="form-control" id="settTaskTimeout" min="30" max="3600" value="300">
-                    <small class="text-muted">Maximum time a single task can run before being killed</small>
-                </div>
-                <div class="mb-3">
-                    <label for="settMaxTaskHistory" class="form-label">Max Task History <small class="text-muted">(100–10000)</small></label>
-                    <input type="number" class="form-control" id="settMaxTaskHistory" min="100" max="10000" value="3000">
-                    <small class="text-muted">Maximum completed tasks to keep before auto-trimming oldest entries</small>
-                </div>
-                <div id="settingsResult" class="mb-3"></div>
-                <button class="btn btn-primary" id="saveSettingsBtn" onclick="saveConcurrencySettings()">
-                    <i class="bi bi-save me-1"></i>Save Settings
+                <div id="settingsResult" class="mt-3"></div>
+                <button class="btn btn-primary btn-sm mt-3" id="saveSettingsBtn" onclick="saveConcurrencySettings()">
+                    <i class="bi bi-save me-1"></i>Save Concurrency
                 </button>
             </div>
         </div>
-        <div class="card mt-3">
+    </div>
+
+    <!-- Health Checks -->
+    <div class="col-lg-6">
+        <div class="card h-100">
             <div class="card-header"><i class="bi bi-heart-pulse me-2"></i>Health Checks</div>
-            <div class="card-body">
-                <div class="mb-3 form-check form-switch">
+            <div class="card-body d-flex flex-column">
+                <div class="form-check form-switch mb-2">
                     <input class="form-check-input" type="checkbox" id="settStatusCheck">
                     <label class="form-check-label" for="settStatusCheck">
                         Enable Live Status Check
                         <span class="text-muted ms-1" data-bs-toggle="tooltip" data-bs-placement="right"
-                              title="When enabled, the firewalls page tests a live connection to each firewall on every page load. This can overwhelm your firewalls if many users access the web interface at the same time. The background SSH/HTTP health checks are not affected by this setting.">
+                              title="When enabled, the firewalls page tests a live connection to each firewall on every page load. This can overwhelm your firewalls if many users access the web interface at the same time.">
                             <i class="bi bi-question-circle"></i>
                         </span>
                     </label>
-                    <br><small class="text-muted">Tests a live connection to each firewall when the dashboard loads (off by default)</small>
                 </div>
-                <div id="healthCheckGlobalResult" class="mb-3"></div>
-                <button class="btn btn-primary" id="saveHealthCheckGlobalBtn" onclick="saveHealthCheckGlobalSettings()">
-                    <i class="bi bi-save me-1"></i>Save Health Check Settings
+                <small class="text-muted">Tests a live connection to each firewall when the dashboard loads (off by default). Background SSH/HTTP health checks are not affected.</small>
+                <div id="healthCheckGlobalResult" class="mt-3"></div>
+                <div class="mt-auto pt-3">
+                    <button class="btn btn-primary btn-sm" id="saveHealthCheckGlobalBtn" onclick="saveHealthCheckGlobalSettings()">
+                        <i class="bi bi-save me-1"></i>Save Health Checks
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Startup Behavior -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-arrow-repeat me-2"></i>Startup Behavior</div>
+            <div class="card-body d-flex flex-column">
+                <div class="form-check form-switch mb-2">
+                    <input class="form-check-input" type="checkbox" id="settRestoreOnRestart">
+                    <label class="form-check-label" for="settRestoreOnRestart">
+                        Restore on Restart
+                        <span class="text-muted ms-1" data-bs-toggle="tooltip" data-bs-placement="right"
+                              title="When enabled, firewalls that had monitoring and/or enforcement active before a restart will be automatically restored to their previous state. When disabled, monitoring and enforcement are turned off on restart.">
+                            <i class="bi bi-question-circle"></i>
+                        </span>
+                    </label>
+                </div>
+                <small class="text-muted">Automatically resume monitoring and enforcement for firewalls that were active before a container restart.</small>
+                <div id="startupResult" class="mt-3"></div>
+                <div class="mt-auto pt-3">
+                    <button class="btn btn-primary btn-sm" id="saveStartupBtn" onclick="saveStartupSettings()">
+                        <i class="bi bi-save me-1"></i>Save Startup
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Baseline Sound Alerts -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-volume-up me-2"></i>Baseline Sound Alerts</div>
+            <div class="card-body d-flex flex-column">
+                <div class="form-check form-switch mb-2">
+                    <input class="form-check-input" type="checkbox" id="settBaselineSound" checked>
+                    <label class="form-check-label" for="settBaselineSound">
+                        Enable Baseline Sound Alerts
+                        <span class="text-muted ms-1" data-bs-toggle="tooltip" data-bs-placement="right"
+                              title="When enabled, the central dashboard plays audible alerts when baseline drift is detected or restored. This is independent of per-firewall sound settings.">
+                            <i class="bi bi-question-circle"></i>
+                        </span>
+                    </label>
+                </div>
+                <small class="text-muted">Play sound alerts on the central dashboard when a firewall's baseline status changes (drift detected or restored).</small>
+                <div id="baselineSoundResult" class="mt-3"></div>
+                <div class="mt-auto pt-3">
+                    <button class="btn btn-primary btn-sm" id="saveBaselineSoundBtn" onclick="saveBaselineSoundSettings()">
+                        <i class="bi bi-save me-1"></i>Save Sound Alerts
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Danger Zone -->
+    <div class="col-lg-6">
+        <div class="card border-danger" style="border-color:rgba(220,53,69,0.4) !important;">
+            <div class="card-header" style="background:rgba(220,53,69,0.12);color:#ff6b6b;border-bottom:1px solid rgba(220,53,69,0.2);">
+                <i class="bi bi-exclamation-triangle me-2"></i>Danger Zone
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-3">Factory reset will delete all data in the config volume — firewalls, baselines, logs, users, and settings. The application will restart as if freshly installed.</p>
+                <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#resetModal">
+                    <i class="bi bi-trash me-1"></i>Factory Reset
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reset Confirmation Modal -->
+<div class="modal fade" id="resetModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark" style="border-radius:16px; border:1px solid rgba(220,53,69,0.3);">
+            <div class="modal-header" style="border-bottom:1px solid rgba(220,53,69,0.2);">
+                <h5 class="modal-title text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Confirm Factory Reset</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-danger mb-3">
+                    <i class="bi bi-exclamation-circle me-2"></i><strong>Warning:</strong> This cannot be undone!
+                </div>
+                <p>This will permanently delete everything in the config volume:</p>
+                <ul>
+                    <li>All firewall registrations and credentials</li>
+                    <li>All baseline configurations</li>
+                    <li>All change logs and activity history</li>
+                    <li>All user accounts and session data</li>
+                    <li>All application settings</li>
+                </ul>
+                <p class="small text-muted mb-0">The application will redirect to the login page after reset.</p>
+            </div>
+            <div class="modal-footer" style="border-top:1px solid rgba(255,255,255,0.08);">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" id="confirmResetBtn">
+                    <i class="bi bi-trash me-1"></i>Yes, Reset Everything
                 </button>
             </div>
         </div>
@@ -77,6 +187,8 @@ function loadConcurrencySettings() {
     }).catch(() => {});
     fetch('/api/global-settings').then(r => r.json()).then(data => {
         document.getElementById('settStatusCheck').checked = !!data.status_check_enabled;
+        document.getElementById('settRestoreOnRestart').checked = data.restore_on_restart !== false;
+        document.getElementById('settBaselineSound').checked = data.central_baseline_sound_enabled !== false;
     }).catch(() => {});
 }
 
@@ -104,10 +216,70 @@ function saveHealthCheckGlobalSettings() {
     }).catch(err => { result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Health Check Settings'; });
 }
 
+function saveStartupSettings() {
+    const btn = document.getElementById('saveStartupBtn');
+    const result = document.getElementById('startupResult');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...'; result.innerHTML = '';
+    fetch('/api/global-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restore_on_restart: document.getElementById('settRestoreOnRestart').checked })
+    }).then(r => r.json()).then(data => {
+        result.innerHTML = data.success ? '<div class="alert alert-success mb-0"><i class="bi bi-check-circle me-2"></i>Startup settings saved.</div>' : '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + (data.error || 'Unknown error') + '</div>';
+        btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Startup';
+    }).catch(err => { result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Startup'; });
+}
+
+function saveBaselineSoundSettings() {
+    const btn = document.getElementById('saveBaselineSoundBtn');
+    const result = document.getElementById('baselineSoundResult');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...'; result.innerHTML = '';
+    fetch('/api/global-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ central_baseline_sound_enabled: document.getElementById('settBaselineSound').checked })
+    }).then(r => r.json()).then(data => {
+        result.innerHTML = data.success ? '<div class="alert alert-success mb-0"><i class="bi bi-check-circle me-2"></i>Sound alert settings saved.</div>' : '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + (data.error || 'Unknown error') + '</div>';
+        btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Sound Alerts';
+    }).catch(err => { result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Sound Alerts'; });
+}
+
 // Load settings on page load
 loadConcurrencySettings();
 
 // Initialize Bootstrap tooltips
 document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el));
+
+// Factory Reset handler
+document.getElementById('confirmResetBtn').addEventListener('click', function() {
+    const btn = this;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Resetting...';
+    fetch('/api/factory-reset', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            bootstrap.Modal.getInstance(document.getElementById('resetModal')).hide();
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Restarting...';
+            // Container restarts after reset — poll until it's back up
+            function waitForRestart() {
+                fetch('/api/health', { method: 'GET' })
+                    .then(r => { if (r.ok) window.location.href = '/auth/login'; else setTimeout(waitForRestart, 1000); })
+                    .catch(() => setTimeout(waitForRestart, 1000));
+            }
+            setTimeout(waitForRestart, 2000);
+        } else {
+            alert('Reset failed: ' + (data.error || 'Unknown error'));
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-trash me-1"></i>Yes, Reset Everything';
+        }
+    })
+    .catch(() => {
+        // Server may have already exited — start polling for restart
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Restarting...';
+        function waitForRestart() {
+            fetch('/api/health', { method: 'GET' })
+                .then(r => { if (r.ok) window.location.href = '/auth/login'; else setTimeout(waitForRestart, 1000); })
+                .catch(() => setTimeout(waitForRestart, 1000));
+        }
+        setTimeout(waitForRestart, 2000);
+    });
+});
 </script>
 {% endblock %}

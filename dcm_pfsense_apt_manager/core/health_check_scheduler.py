@@ -44,6 +44,7 @@ class HealthCheckScheduler:
         self._default_cooldown = default_cooldown
         self._task_queue = task_queue
         self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
     # ------------------------------------------------------------------
@@ -57,8 +58,9 @@ class HealthCheckScheduler:
             return
 
         self._stop_event.clear()
+        self._wake_event.clear()
         self._thread = threading.Thread(
-            target=self._run_loop,
+            target=self._run_loop_safe,
             daemon=True,
             name="HealthCheckScheduler",
         )
@@ -68,6 +70,7 @@ class HealthCheckScheduler:
     def stop(self) -> None:
         """Signal the scheduler to stop and wait for the thread to join."""
         self._stop_event.set()
+        self._wake_event.set()  # Interrupt any sleep so thread exits promptly
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=10)
             if self._thread.is_alive():
@@ -79,6 +82,30 @@ class HealthCheckScheduler:
     def is_running(self) -> bool:
         """Return True if the scheduler thread is alive."""
         return self._thread is not None and self._thread.is_alive()
+
+    def notify(self) -> None:
+        """Wake the scheduler immediately so it picks up new firewalls.
+
+        If the scheduler thread is not running (e.g. after a factory reset),
+        automatically restart it so health checks resume.
+        """
+        if not self._thread or not self._thread.is_alive():
+            logger.info("Health check scheduler not running — auto-restarting")
+            self.start()
+        else:
+            self._wake_event.set()
+
+    def _run_loop_safe(self) -> None:
+        """Resilient wrapper that restarts _run_loop on unexpected crashes."""
+        while not self._stop_event.is_set():
+            try:
+                self._run_loop()
+            except Exception:
+                logger.exception(
+                    "Health check scheduler crashed unexpectedly, restarting in 5s"
+                )
+                if self._stop_event.wait(timeout=5):
+                    break
 
     # ------------------------------------------------------------------
     # Main loop
@@ -167,9 +194,15 @@ class HealthCheckScheduler:
                         "Unexpected error during HTTP check for %s", fw_id
                     )
 
-            # Sleep for the interval (use last-read interval)
-            if self._stop_event.wait(timeout=interval):
+            # Sleep for the interval, but wake immediately if notified or stopped.
+            # We use _wake_event.wait() as the sleep so notify() interrupts it.
+            self._wake_event.clear()
+            self._wake_event.wait(timeout=interval)
+            if self._stop_event.is_set():
                 break
+            if self._wake_event.is_set():
+                self._wake_event.clear()
+                logger.info("Health check scheduler woken early (new firewall added)")
 
         logger.info("Health check scheduler loop exited")
 

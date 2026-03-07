@@ -10,6 +10,7 @@ operations submitted via the other Blueprints.
 
 from flask import Blueprint, current_app, request, jsonify
 import logging
+from dcm_pfsense_apt_manager.web.auth_helpers import role_required
 
 task_bp = Blueprint('tasks', __name__)
 logger = logging.getLogger(__name__)
@@ -17,21 +18,12 @@ logger = logging.getLogger(__name__)
 
 @task_bp.before_request
 def require_auth():
-    """Require authentication for all task routes."""
-    from dcm_pfsense_apt_manager.web.app import users
-    from werkzeug.security import check_password_hash
-
-    auth_header = request.authorization
-    if auth_header:
-        username = auth_header.username
-        password = auth_header.password
-        if username in users and check_password_hash(users.get(username), password):
-            return None  # Auth OK
-
-    response = jsonify({'error': 'Unauthorized access'})
-    response.status_code = 401
-    response.headers['WWW-Authenticate'] = 'Basic realm="Login Required"'
-    return response
+    """Require session authentication for all task routes."""
+    from flask import session, redirect, url_for
+    if not session.get('user_id'):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'Unauthorized access'}), 401
+        return redirect(url_for('auth.login'))
 
 
 # ============================================
@@ -199,6 +191,7 @@ def get_firewall_tasks(fw_id):
 # ============================================
 
 @task_bp.route('/api/tasks/clear', methods=['DELETE'])
+@role_required('admin')
 def clear_all_tasks():
     """Remove all tasks from the queue and log."""
     task_queue = current_app.config['task_queue']
@@ -207,6 +200,7 @@ def clear_all_tasks():
 
 
 @task_bp.route('/api/tasks/clear-health-checks', methods=['DELETE'])
+@role_required('admin')
 def clear_health_check_tasks():
     """Remove all health_check tasks from the queue."""
     from dcm_pfsense_apt_manager.core.task_queue import TaskType
@@ -220,6 +214,7 @@ def clear_health_check_tasks():
 # ============================================
 
 @task_bp.route('/api/tasks/<task_id>/cancel', methods=['POST'])
+@role_required('admin')
 def cancel_task(task_id):
     """Cancel a PENDING or IN_PROGRESS task."""
     task_queue = current_app.config['task_queue']
@@ -261,6 +256,7 @@ def get_concurrency_settings():
 
 
 @task_bp.route('/api/settings/concurrency', methods=['POST'])
+@role_required('admin')
 def update_concurrency_settings():
     """Update concurrency settings and live-resize the executor pool."""
     from dcm_pfsense_apt_manager.core.settings_manager import SettingsManager

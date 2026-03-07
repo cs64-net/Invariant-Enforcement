@@ -4,95 +4,156 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Invariant Enforcement{% endblock %}</title>
-    
+    <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+    <link rel="icon" type="image/png" href="/assets/logo.png">
+
     <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.min.css">
-    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+
     <style>
-        :root {
+        :root[data-bs-theme="dark"] {
+            --bs-body-bg: #0f1117;
+            --bs-card-bg: #181b23;
+            --navbar-bg: #14161e;
+            --glow-primary: rgba(99, 132, 255, 0.15);
+            --glow-success: rgba(40, 199, 111, 0.15);
+            --glow-danger: rgba(234, 84, 85, 0.15);
             --dcm-primary: #0d6efd;
             --dcm-secondary: #6c757d;
             --dcm-success: #198754;
             --dcm-danger: #dc3545;
             --dcm-warning: #ffc107;
         }
-        
-        body {
-            min-height: 100vh;
-            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
-        }
-        
+
+        body { min-height: 100vh; display: flex; flex-direction: column; }
+        .main-content { flex: 1; }
+
+        /* Navbar */
+        .navbar { background: var(--navbar-bg) !important; border-bottom: 1px solid rgba(255,255,255,0.06); }
         .navbar-brand {
             font-weight: 700;
-            font-size: 1.3rem;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
+            letter-spacing: -0.5px;
         }
-        
+        .nav-link.active {
+            color: #818cf8 !important;
+            position: relative;
+        }
+        .nav-link.active::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0.5rem;
+            right: 0.5rem;
+            height: 2px;
+            background: linear-gradient(90deg, #6366f1, #818cf8);
+            border-radius: 1px;
+        }
+
+
+        /* Card hover transitions */
         .card {
-            border: none;
+            border: 1px solid rgba(255,255,255,0.06);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
             border-radius: 15px;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
             background: rgba(255, 255, 255, 0.05);
             backdrop-filter: blur(10px);
         }
-        
+        .card:hover:not(.modal-content) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.25);
+        }
+        .modal-content { transform: none !important; }
+
         .card-header {
             background: rgba(255, 255, 255, 0.08);
             border-bottom: 1px solid rgba(255, 255, 255, 0.1);
             border-radius: 15px 15px 0 0 !important;
             font-weight: 600;
         }
-        
+
         .btn-primary {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             border: none;
         }
-        
         .btn-primary:hover {
             background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
             transform: translateY(-2px);
             box-shadow: 0 4px 8px rgba(102, 126, 234, 0.4);
         }
-        
-        .status-badge {
-            padding: 0.5rem 1rem;
-            border-radius: 20px;
-            font-weight: 600;
+
+        /* Glow effects on interactive elements */
+        .btn:focus, .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 0.2rem var(--glow-primary);
         }
-        
+        .btn-success:focus { box-shadow: 0 0 0 0.2rem var(--glow-success); }
+        .btn-danger:focus, .btn-outline-danger:focus { box-shadow: 0 0 0 0.2rem var(--glow-danger); }
+
+        .status-badge {
+            transition: background-color 0.3s ease, color 0.3s ease;
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 0.3em 0.75em;
+            border-radius: 0.5rem;
+        }
+
         .status-running {
             background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
         }
-        
         .status-stopped {
             background: linear-gradient(135deg, #ee0979 0%, #ff6a00 100%);
         }
-        
-        .table {
-            color: rgba(255, 255, 255, 0.9);
-        }
-        
-        .table-dark {
-            --bs-table-bg: rgba(255, 255, 255, 0.05);
-        }
-        
+
+        .table { --bs-table-bg: transparent; color: rgba(255, 255, 255, 0.9); }
+        .table-dark { --bs-table-bg: rgba(255, 255, 255, 0.05); }
+
+        /* Flash messages */
         .alert {
             border: none;
-            border-radius: 10px;
+            border-radius: 0.75rem;
+            backdrop-filter: blur(10px);
+        }
+
+        /* Custom scrollbar for dark mode */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }
+
+        /* Footer */
+        .app-footer {
+            border-top: 1px solid rgba(255,255,255,0.06);
+            padding: 1.5rem 0;
+            margin-top: 2rem;
+            font-size: 0.85rem;
+            opacity: 0.6;
+        }
+
+
+
+        /* ── Global animations ── */
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeInDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes shimmer { 0% { background-position: -200% center; } 100% { background-position: 200% center; } }
+        @keyframes countUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in-up {
+            animation: fadeInUp 0.4s ease forwards;
+            opacity: 0;
+        }
+        .stat-value {
+            animation: countUp 0.5s ease forwards;
         }
 
         /* ── Firewall-scoped navbar redesign ── */
-        @keyframes fadeInDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes shimmer { 0% { background-position: -200% center; } 100% { background-position: 200% center; } }
+        .fw-navbar { background: linear-gradient(180deg, rgba(15,17,26,0.98) 0%, rgba(30,34,50,0.95) 100%) !important; border-bottom: 1px solid rgba(102,126,234,0.15); }
 
-        .fw-navbar { background: linear-gradient(180deg, rgba(15,17,26,0.98) 0%, rgba(30,34,50,0.95) 100%); border-bottom: 1px solid rgba(102,126,234,0.15); }
-
-        /* Back button — clearly separated, not a nav link */
         .btn-back-dashboard {
             display: inline-flex; align-items: center; gap: 0.4rem;
             padding: 0.35rem 0.85rem; border-radius: 8px;
@@ -109,7 +170,6 @@
         .btn-back-dashboard i { font-size: 0.85rem; transition: transform 0.25s; }
         .btn-back-dashboard:hover i { transform: translateX(-3px); }
 
-        /* Firewall identity block */
         .fw-identity { display: flex; align-items: center; gap: 0.85rem; animation: fadeInDown 0.4s ease-out; }
         .fw-avatar-lg {
             width: 44px; height: 44px; border-radius: 12px;
@@ -148,27 +208,65 @@
         }
         .fw-nav .nav-link i { font-size: 0.9rem; }
 
-        /* Accent bar under navbar */
         .fw-accent-bar {
             height: 2px;
             background: linear-gradient(90deg, transparent 0%, #667eea 30%, #764ba2 70%, transparent 100%);
             opacity: 0.5;
         }
 
-        /* Non-firewall nav links (keep original behavior) */
-        .default-nav .nav-link { transition: all 0.3s ease; }
-        .default-nav .nav-link:hover { transform: translateX(5px); }
-        .default-nav .nav-link.active { background: rgba(102,126,234,0.2); border-left: 3px solid #667eea; }
+        /* Lab Edition badge */
+        .lab-edition-badge {
+            font-size: 0.75rem;
+            opacity: 0.5;
+            transition: opacity 0.2s;
+            color: #f59e0b !important;
+        }
+        .lab-edition-badge:hover { opacity: 1; }
+        .lab-tooltip {
+            display: none;
+            position: absolute;
+            bottom: -2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1e1e2e;
+            color: #f59e0b;
+            font-size: 0.7rem;
+            padding: 0.25rem 0.5rem;
+            border-radius: 0.25rem;
+            white-space: nowrap;
+            border: 1px solid rgba(245,158,11,0.3);
+            z-index: 1000;
+        }
+        .lab-edition-badge:hover .lab-tooltip { display: block; }
+
+        /* Non-firewall nav — pill style matching firewall nav */
+        .default-nav .nav-pills { display: flex; align-items: center; gap: 0.2rem; flex-wrap: wrap; }
+        .default-nav .nav-link {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            padding: 0.4rem 0.75rem; border-radius: 8px;
+            font-size: 0.8rem; font-weight: 500; color: rgba(255,255,255,0.5);
+            transition: all 0.25s ease; border: none; background: transparent;
+        }
+        .default-nav .nav-link:hover {
+            color: #fff; background: rgba(255,255,255,0.06);
+        }
+        .default-nav .nav-link.active {
+            color: #fff !important; background: rgba(102,126,234,0.18);
+            box-shadow: inset 0 -2px 0 0 #667eea;
+        }
+        .default-nav .nav-link.active::after { display: none; }
+        .default-nav .nav-link i { font-size: 0.9rem; }
     </style>
-    
+
+    {% block extra_head %}{% endblock %}
     {% block extra_css %}{% endblock %}
 </head>
 <body>
+    {% block navbar %}
     {% if firewall_id %}
     <!-- ═══ Firewall-scoped navigation ═══ -->
     <nav class="navbar navbar-expand-md navbar-dark fw-navbar shadow-lg py-2">
         <div class="container-fluid">
-            <!-- Back button + firewall identity -->
             <div class="d-flex align-items-center gap-3">
                 <a href="/" class="btn-back-dashboard" title="Back to all firewalls">
                     <i class="bi bi-chevron-left"></i>
@@ -186,12 +284,10 @@
                 </div>
             </div>
 
-            <!-- Mobile toggle (only shows below md breakpoint) -->
             <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" style="font-size: 0.9rem;">
                 <span class="navbar-toggler-icon"></span>
             </button>
 
-            <!-- Nav links — visible by default on md+ -->
             <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
                 <div class="fw-nav">
                     <a class="nav-link {% if request.endpoint == 'fw_dashboard' %}active{% endif %}" href="/fw/{{ firewall_id }}/">
@@ -209,10 +305,25 @@
                     <a class="nav-link {% if request.endpoint == 'fw_hardening_page' %}active{% endif %}" href="/fw/{{ firewall_id }}/hardening">
                         <i class="bi bi-shield-lock"></i> Hardening
                     </a>
-                    <a class="nav-link {% if request.endpoint == 'fw_guide_page' %}active{% endif %}" href="/fw/{{ firewall_id }}/guide">
-                        <i class="bi bi-book"></i> Guide
-                    </a>
                 </div>
+                <ul class="navbar-nav align-items-center ms-3">
+                    <li class="nav-item">
+                        <span class="nav-link lab-edition-badge" title="Lab Edition — Not for commercial use" style="cursor:default;position:relative;">
+                            <i class="bi bi-flask me-1"></i><span class="d-none d-xl-inline">Lab Edition</span>
+                            <span class="lab-tooltip">Not for commercial use</span>
+                        </span>
+                    </li>
+                    <li class="nav-item">
+                        <span class="nav-link text-muted small" style="cursor:default;">
+                            <i class="bi bi-person-circle me-1"></i>{{ session.get('username', '') }}
+                        </span>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('auth.logout') }}">
+                            <i class="bi bi-box-arrow-right me-1"></i>Logout
+                        </a>
+                    </li>
+                </ul>
             </div>
         </div>
     </nav>
@@ -220,87 +331,117 @@
 
     {% else %}
     <!-- ═══ Default navigation (non-firewall) ═══ -->
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-lg">
+    <nav class="navbar navbar-expand-lg navbar-dark fw-navbar shadow-lg py-2">
         <div class="container-fluid">
             <a class="navbar-brand d-flex align-items-center" href="/">
                 <img src="/assets/logo.svg" alt="Logo" height="30" class="me-2">
                 Invariant Enforcement
                 {% if settings and settings.pfsense_host %}
-                    <small class="text-muted ms-2" style="-webkit-text-fill-color: #6c757d; font-size: 0.7em;">| {{ settings.pfsense_host | replace('https://', '') | replace('http://', '') | replace('/', '') }}</small>
+                    <small class="text-muted ms-2" style="font-size: 0.7em;">| {{ settings.pfsense_host | replace('https://', '') | replace('http://', '') | replace('/', '') }}</small>
                 {% endif %}
             </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
+                    aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation" style="font-size: 0.9rem;">
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse default-nav" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
+                <ul class="navbar-nav me-auto nav-pills">
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="/">
-                            <i class="bi bi-speedometer2 me-1"></i> Dashboard
+                            <i class="bi bi-speedometer2"></i> Dashboard
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'baseline_management' %}active{% endif %}" href="/baseline">
-                            <i class="bi bi-archive me-1"></i> Baselines
+                            <i class="bi bi-archive"></i> Baselines
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'view_logs' %}active{% endif %}" href="/logs">
-                            <i class="bi bi-journal-text me-1"></i> Logs
+                            <i class="bi bi-journal-text"></i> Logs
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'central_settings_page' %}active{% endif %}" href="/settings">
-                            <i class="bi bi-gear me-1"></i> Settings
+                            <i class="bi bi-gear"></i> Settings
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'hardening_page' %}active{% endif %}" href="/hardening">
-                            <i class="bi bi-shield-lock me-1"></i> Hardening
+                            <i class="bi bi-shield-lock"></i> Hardening
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link {% if request.endpoint == 'central_guide_page' %}active{% endif %}" href="/guide">
-                            <i class="bi bi-book me-1"></i> Guide
+                            <i class="bi bi-book"></i> Guide
+                        </a>
+                    </li>
+                </ul>
+                <ul class="navbar-nav align-items-center">
+                    <li class="nav-item">
+                        <span class="nav-link lab-edition-badge" title="Lab Edition — Not for commercial use" style="cursor:default;position:relative;">
+                            <i class="bi bi-flask me-1"></i><span class="d-none d-xl-inline">Lab Edition</span>
+                            <span class="lab-tooltip">Not for commercial use</span>
+                        </span>
+                    </li>
+                    <li class="nav-item">
+                        <span class="nav-link text-muted small" style="cursor:default;">
+                            <i class="bi bi-person-circle me-1"></i>{{ session.get('username', '') }}
+                        </span>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('auth.logout') }}">
+                            <i class="bi bi-box-arrow-right me-1"></i>Logout
                         </a>
                     </li>
                 </ul>
             </div>
         </div>
     </nav>
+    <div class="fw-accent-bar"></div>
     {% endif %}
+    {% endblock %}
 
     <!-- Main Content -->
-    <div class="container-fluid py-4">
+    <div class="container-fluid py-4 main-content">
         <!-- Flash Messages -->
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 {% for category, message in messages %}
-                    <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
-                        {{ message }}
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
+                    {% if category == 'message' or category == '' %}
+                        <div class="alert alert-info alert-dismissible fade show" role="alert">
+                            {{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                            {{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    {% endif %}
                 {% endfor %}
             {% endif %}
         {% endwith %}
-        
+
         {% block content %}{% endblock %}
     </div>
 
     <!-- Footer -->
-    <footer class="mt-5 py-3 text-center text-muted">
+    <footer class="app-footer text-center">
         <div class="container">
-            <p class="mb-0">
-                <small>
-                    &copy; {{ current_year }} Invariant Enforcement — Cyber Membrane Suite
-                </small>
-            </p>
+            <div class="d-inline-flex align-items-center gap-2">
+                <img src="/assets/logo.svg" alt="" width="38" height="38" style="vertical-align: middle;">
+                <div style="text-align:left;line-height:1.3;">
+                    <div style="font-size:0.9rem;font-weight:600;letter-spacing:0.3px;">Cyber Membrane Suite</div>
+                    <div style="font-size:0.7rem;opacity:0.55;letter-spacing:0.3px;">Created by Jordan I</div>
+                </div>
+            </div>
         </div>
     </footer>
 
     <!-- Bootstrap 5 JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
     <!-- ISSUE 1 FIX: Audio elements for alerts with proper preload -->
     <audio id="soundDrift" preload="auto" crossorigin="anonymous">
         <source src="/sounds/no-auth-change.mp3" type="audio/mpeg">
@@ -308,15 +449,14 @@
     <audio id="soundRemediation" preload="auto" crossorigin="anonymous">
         <source src="/sounds/remediation.mp3" type="audio/mpeg">
     </audio>
-    
+
     <script>
     // API prefix for firewall-scoped routes
     const API_PREFIX = '{{ "/fw/" + firewall_id if firewall_id else "" }}';
-    
+
     // Sound playback functions with proper error handling
     const soundEnabled = {{ 'true' if settings and settings.sound_enabled else 'false' }};
-    
-    // ISSUE 1 FIX: Improved audio playback with proper loading and error handling
+
     function playDriftSound() {
         if (soundEnabled) {
             const audio = document.getElementById('soundDrift');
@@ -326,7 +466,7 @@
             }
         }
     }
-    
+
     function playRemediationSound() {
         if (soundEnabled) {
             const audio = document.getElementById('soundRemediation');
@@ -336,14 +476,14 @@
             }
         }
     }
-    
+
     function playSSHSessionSound() {
         if (soundEnabled) {
             const audio = new Audio('/sounds/NewSSH.mp3');
             audio.play().catch(e => console.log('SSH sound blocked:', e));
         }
     }
-    
+
     function playWebSessionSound() {
         if (soundEnabled) {
             const audio = new Audio('/sounds/NewWebSession.mp3');
@@ -351,7 +491,76 @@
         }
     }
     </script>
-    
+
+    {% block extra_scripts %}{% endblock %}
     {% block extra_js %}{% endblock %}
+
+    {# ── must_change_password modal — rendered BEFORE welcome banner (Req 5.2, 5.4) ── #}
+    {% if session.get('must_change_password') %}
+    <div class="modal fade" id="changePasswordModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="border-radius:1.25rem;border:1px solid rgba(239,68,68,0.2);">
+                <div class="modal-header border-bottom border-opacity-10" style="background:rgba(239,68,68,0.05);">
+                    <h5 class="modal-title fw-semibold"><i class="bi bi-shield-exclamation text-danger me-2"></i>Change Default Password</h5>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">You're using the default admin credentials. Please set a new password to secure your instance.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">New Password</label>
+                        <input type="password" class="form-control" id="cpNewPassword" placeholder="Min 10 characters" minlength="10">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Confirm Password</label>
+                        <input type="password" class="form-control" id="cpConfirmPassword" placeholder="Repeat new password">
+                    </div>
+                    <div class="small text-danger" id="cpError" style="display:none;"></div>
+                </div>
+                <div class="modal-footer border-top border-opacity-10">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Skip</button>
+                    <button type="button" class="btn btn-danger btn-sm" id="cpSubmit"><i class="bi bi-check-lg me-1"></i>Change Password</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+    (function(){
+        var m = new bootstrap.Modal(document.getElementById('changePasswordModal'));
+        m.show();
+        document.getElementById('cpSubmit').addEventListener('click', function(){
+            var pw = document.getElementById('cpNewPassword').value;
+            var pw2 = document.getElementById('cpConfirmPassword').value;
+            var err = document.getElementById('cpError');
+            err.style.display = 'none';
+            if (pw.length < 10) { err.textContent = 'Password must be at least 10 characters.'; err.style.display = ''; return; }
+            if (pw !== pw2) { err.textContent = 'Passwords do not match.'; err.style.display = ''; return; }
+            fetch('{{ url_for("auth.change_password") }}', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({new_password: pw})
+            })
+            .then(function(r){ return r.json(); })
+            .then(function(d){
+                if (d.success) { m.hide(); window.location.reload(); }
+                else { err.textContent = d.message || 'Error'; err.style.display = ''; }
+            })
+            .catch(function(){ err.textContent = 'Network error'; err.style.display = ''; });
+        });
+    })();
+    </script>
+    {% endif %}
+
+    {# ── Read-only role: hide action buttons (Req 6.3) ── #}
+    {% if session.get('role') == 'read_only' %}
+    <style>
+        /* Hide action buttons for read_only users */
+        .btn-action,
+        .btn-add, .btn-edit, .btn-delete,
+        .btn-enforce, .btn-scan,
+        [data-action="add"], [data-action="edit"], [data-action="delete"],
+        [data-action="enforce"], [data-action="scan"] {
+            display: none !important;
+        }
+    </style>
+    {% endif %}
 </body>
 </html>

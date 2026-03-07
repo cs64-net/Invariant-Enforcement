@@ -4,8 +4,9 @@ Web Interface for DCM Pfsense APT Manager.
 This module provides the Flask-based web interface with HTTP Basic Authentication.
 """
 
-from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, Response
+from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, Response, session
 from flask_httpauth import HTTPBasicAuth
+from flask_socketio import SocketIO
 from werkzeug.security import generate_password_hash, check_password_hash
 from pathlib import Path
 import sys
@@ -26,11 +27,19 @@ from dcm_pfsense_apt_manager.core.settings_manager import SettingsManager, Setti
 from dcm_pfsense_apt_manager.core.monitoring_engine import MonitoringEngine
 from dcm_pfsense_apt_manager.core.ssh_client import SSHConnectionError
 from dcm_pfsense_apt_manager.core.firewall_registry import FirewallRegistry
+from dcm_pfsense_apt_manager.web.auth_routes import auth_bp
+from dcm_pfsense_apt_manager.web.user_mgmt_routes import user_mgmt_bp
+from dcm_pfsense_apt_manager.core.user_store import UserStore, migrate_from_basic_auth
+from dcm_pfsense_apt_manager.web.auth_helpers import get_current_user, login_required, role_required
 
 # Initialize Flask app
 app = Flask(__name__)
 app.secret_key = 'dcm-pfsense-apt-manager-secret-key-change-in-production'
 auth = HTTPBasicAuth()
+
+# Initialize Flask-SocketIO
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+app.config['socketio'] = socketio
 
 # Register firewall-scoped blueprint
 from dcm_pfsense_apt_manager.web.fw_routes import fw_bp
@@ -52,6 +61,124 @@ app.register_blueprint(baseline_bp)
 app.register_blueprint(monitoring_bp)
 app.register_blueprint(task_bp)
 app.register_blueprint(activity_log_bp)
+app.register_blueprint(auth_bp)
+app.register_blueprint(user_mgmt_bp)
+
+# Session cookie security configuration
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_NAME'] = 'invariant_enforcement_session'
+
+
+def _init_auth():
+    """Initialize session-based auth: secret key, UserStore, and migration."""
+    # Generate/load session secret key
+    secret_key_path = os.path.join('config', 'session_secret.key')
+    os.makedirs('config', exist_ok=True)
+    if os.path.exists(secret_key_path):
+        with open(secret_key_path, 'rb') as f:
+            app.secret_key = f.read()
+    else:
+        secret = os.urandom(32)
+        with open(secret_key_path, 'wb') as f:
+            f.write(secret)
+        os.chmod(secret_key_path, 0o600)
+        app.secret_key = secret
+
+    # Initialize UserStore
+    store_path = os.path.join('config', 'users.json')
+    old_creds_path = os.path.join('config', 'web_credentials.json')
+
+    user_store = UserStore(store_path)
+
+    # If old basic auth credentials exist, migrate them
+    if os.path.exists(old_creds_path):
+        migrate_from_basic_auth(old_creds_path, user_store)
+
+    app.config['user_store'] = user_store
+
+
+_init_auth()
+
+
+# ============================================
+# SocketIO Event Handlers
+# ============================================
+
+def _check_drift_from_log(fw_id):
+    """Check drift status from the change log for a firewall.
+
+    Returns True if the most recent change_detected entry shows drift,
+    False otherwise.  Used as a fallback when the engine has no in-memory
+    state yet (e.g. first scan hasn't completed).
+    """
+    try:
+        log_file = firewall_registry.get_log_file(fw_id)
+        change_logger_inst = ChangeLogger(str(log_file))
+        recent = change_logger_inst.get_logs()[-20:]
+        for entry in reversed(recent):
+            if getattr(entry, 'event_type', None) == 'change_detected':
+                details = getattr(entry, 'details', {}) or {}
+                return bool(details.get('has_changes', False))
+    except Exception:
+        pass
+    return False
+
+@socketio.on('connect')
+def handle_connect():
+    """Reject unauthenticated WebSocket connections."""
+    if not session.get('user_id'):
+        return False  # Reject connection
+
+
+@socketio.on('request_baseline_status')
+def handle_request_baseline_status():
+    """Return current baseline match state for all firewalls."""
+    from flask_socketio import emit
+    from datetime import datetime
+
+    firewalls_status = []
+    firewalls = firewall_registry.list_firewalls()
+
+    for fw in firewalls:
+        fw_id = fw.id
+        has_drift = False
+        last_scan_time = None
+
+        # Check if there's a running engine for this firewall
+        with _fw_engines_lock:
+            engine = _fw_engines.get(fw_id)
+
+        if engine:
+            status = engine.get_status()
+            last_scan_time = status.get('last_scan_time')
+            # _previous_baseline_match is a Dict[str, Optional[bool]]
+            # keyed by firewall ID. Look up this specific firewall.
+            prev_match_dict = getattr(engine, '_previous_baseline_match', {})
+            if isinstance(prev_match_dict, dict):
+                prev_match = prev_match_dict.get(fw_id)
+                if prev_match is not None:
+                    has_drift = not prev_match  # True = matches baseline, so not True = no drift
+                else:
+                    # No scan completed yet for this firewall — fall back to change log
+                    has_drift = _check_drift_from_log(fw_id)
+            else:
+                has_drift = False
+
+        firewalls_status.append({
+            'firewall_id': fw_id,
+            'firewall_name': fw.name,
+            'has_drift': has_drift,
+            'last_scan_time': last_scan_time,
+        })
+
+    emit('baseline_status', {'firewalls': firewalls_status})
+
+
+@app.context_processor
+def inject_current_user():
+    """Make current_user available in all templates."""
+    return {'current_user': get_current_user()}
 
 # Initialize logger
 logger = logging.getLogger(__name__)
@@ -86,7 +213,7 @@ def health_check():
 
 
 @app.route('/api/sounds/triggers', methods=['GET'])
-@auth.login_required
+@login_required
 def get_sound_triggers():
     """Get pending sound triggers to play."""
     try:
@@ -112,7 +239,7 @@ def get_sound_triggers():
 
 
 @app.route('/api/notifications', methods=['GET'])
-@auth.login_required
+@login_required
 def get_notifications():
     """Get pending notifications."""
     try:
@@ -133,7 +260,7 @@ def get_notifications():
 
 
 @app.route('/api/notifications/mark-read', methods=['POST'])
-@auth.login_required
+@login_required
 def mark_notification_read():
     """Mark a notification as read."""
     try:
@@ -208,6 +335,7 @@ task_queue.load()
 # Initialize EngineCache as the engine_provider for TaskExecutor
 engine_cache = EngineCache(registry=firewall_registry, cooldown=_ENGINE_RETRY_COOLDOWN)
 engine_cache.set_task_queue(task_queue)
+engine_cache.set_app(app)
 
 # Initialize TaskExecutor wired to the queue and engine cache
 task_executor = TaskExecutor(
@@ -285,6 +413,110 @@ def _graceful_shutdown(*_args):
 atexit.register(_graceful_shutdown)
 signal.signal(signal.SIGTERM, _graceful_shutdown)
 signal.signal(signal.SIGINT, _graceful_shutdown)
+
+
+# ============================================
+# Restore on Restart — resume monitoring/enforcement from previous state
+# ============================================
+
+def _restore_on_restart():
+    """On startup, check global settings and restore monitoring state.
+
+    If 'restore_on_restart' is enabled (default: True), iterate all firewalls
+    and re-start monitoring for those that had config_monitoring_enabled=True.
+    Enforcement state is preserved in settings — the engine honours it once running.
+
+    If disabled, disable enforcement and monitoring flags for any firewall that
+    had them enabled (since monitoring won't be running).
+
+    Runs in a background thread with a short delay and retries, because
+    PFSenseClient._login() connects to the firewall during __init__ and
+    the network may not be ready at container startup.
+    """
+    import time as _time
+
+    def _do_restore():
+        _time.sleep(5)  # Wait for network to be ready
+        try:
+            gs = _load_global_settings()
+            restore = gs.get('restore_on_restart', True)
+
+            firewalls = firewall_registry.list_firewalls()
+            if not firewalls:
+                return
+
+            for fw in firewalls:
+                fw_id = fw.id
+                try:
+                    config_file = firewall_registry.get_config_file(fw_id)
+                    sm = SettingsManager(str(config_file))
+                    settings = sm.load_settings()
+
+                    if restore and settings.config_monitoring_enabled:
+                        # Try up to 3 times with 10s delay between attempts
+                        started = False
+                        for attempt in range(3):
+                            try:
+                                from dcm_pfsense_apt_manager.core.config_manager import ConfigurationManager
+                                from dcm_pfsense_apt_manager.core.change_logger import ChangeLogger
+                                from dcm_pfsense_apt_manager.core.monitoring_engine import MonitoringEngine as _ME
+                                from dcm_pfsense_apt_manager.core.ssh_client import PFSenseSSHClient
+
+                                PFSenseSSHClient.clear_cooldown()
+
+                                pf_client = PFSenseClient(
+                                    settings.pfsense_host,
+                                    settings.pfsense_username,
+                                    settings.pfsense_password,
+                                )
+                                cfg_mgr = ConfigurationManager(str(firewall_registry.get_baseline_dir(fw_id)))
+                                chg_log = ChangeLogger(str(firewall_registry.get_log_file(fw_id)))
+                                engine = _ME(pf_client, cfg_mgr, settings, chg_log)
+                                engine.set_task_queue(task_queue, fw_id)
+                                engine.set_app(app)
+
+                                with _fw_engines_lock:
+                                    _fw_engines[fw_id] = engine
+                                    _fw_engine_failures.pop(fw_id, None)
+                                engine.start_monitoring()
+                                logger.info("Restored monitoring for firewall %s (attempt %d)", fw_id, attempt + 1)
+                                started = True
+                                break
+                            except Exception:
+                                logger.warning(
+                                    "Restore attempt %d failed for firewall %s, retrying in 10s",
+                                    attempt + 1, fw_id, exc_info=True,
+                                )
+                                _time.sleep(10)
+
+                        if not started:
+                            logger.error("Failed to restore monitoring for firewall %s after 3 attempts", fw_id)
+
+                    elif not restore:
+                        # Monitoring won't run — disable both monitoring and enforcement
+                        changed = False
+                        if settings.enforcement_enabled:
+                            sm.set('enforcement_enabled', False)
+                            changed = True
+                        if settings.config_monitoring_enabled:
+                            sm.set('config_monitoring_enabled', False)
+                            changed = True
+                        if changed:
+                            logger.info(
+                                "Disabled monitoring/enforcement for firewall %s (restore_on_restart=off)",
+                                fw_id,
+                            )
+                except Exception:
+                    logger.warning("Failed to process firewall %s during restore", fw_id, exc_info=True)
+
+        except Exception:
+            logger.warning("Restore on restart failed", exc_info=True)
+
+    t = threading.Thread(target=_do_restore, daemon=True, name="RestoreOnRestart")
+    t.start()
+
+
+_restore_on_restart()
 
 # Credentials file path
 CREDENTIALS_FILE = DEFAULT_CONFIG_DIR / 'web_credentials.json'
@@ -482,6 +714,7 @@ def get_fw_engine(fw_id):
                 change_logger
             )
             engine.set_task_queue(task_queue, fw_id)
+            engine.set_app(app)
             _fw_engines[fw_id] = engine
             _fw_engine_failures.pop(fw_id, None)
             logger.info(f"Created monitoring engine for firewall {fw_id}")
@@ -510,7 +743,7 @@ def reset_fw_engine(fw_id):
 # ============================================
 
 @app.route('/')
-@auth.login_required
+@login_required
 def firewalls_page():
     """Central view showing all registered firewalls."""
     firewalls = firewall_registry.list_firewalls()
@@ -518,28 +751,37 @@ def firewalls_page():
 
 
 @app.route('/task-queue')
-@auth.login_required
+@login_required
 def task_queue_page():
     """Central task queue page."""
     return render_template('central_task_queue.html')
 
 
 @app.route('/activity-log')
-@auth.login_required
+@login_required
 def activity_log_page():
     """Central activity log page."""
     return render_template('central_activity_log.html')
 
 
 @app.route('/guide')
-@auth.login_required
+@login_required
 def central_guide_page():
     """Central guide page."""
     return render_template('central_guide.html')
 
 
+@app.route('/users-page')
+@login_required
+@role_required('admin')
+def users_page():
+    """Central user management page (admin only)."""
+    return render_template('central_users.html')
+
+
 @app.route('/api/firewalls/test', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def test_new_firewall():
     """Test connection to a new firewall before adding."""
     try:
@@ -559,7 +801,8 @@ def test_new_firewall():
 
 
 @app.route('/api/firewalls/add', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def add_firewall():
     """Add a new firewall to the registry."""
     try:
@@ -586,16 +829,66 @@ def add_firewall():
         # Initialize settings for this firewall
         config_file = firewall_registry.get_config_file(profile.id)
         settings_manager = SettingsManager(str(config_file))
+        enable_monitoring = data.get('enable_monitoring', False)
         settings = Settings(
             pfsense_host=host,
             pfsense_username=username,
             pfsense_password=password,
             enforcement_enabled=False,
+            config_monitoring_enabled=enable_monitoring,
             scan_frequency_seconds=60,
             enforcement_frequency_seconds=300,
             baseline_id="latest"
         )
         settings_manager.save_settings(settings)
+
+        # Baseline + monitoring: create engine once, capture baseline FIRST,
+        # then start monitoring. Monitoring needs a baseline to diff against.
+        capture_baseline = data.get('capture_baseline', False)
+        if capture_baseline or enable_monitoring:
+            try:
+                from dcm_pfsense_apt_manager.core.config_manager import ConfigurationManager
+                from dcm_pfsense_apt_manager.core.change_logger import ChangeLogger
+                from dcm_pfsense_apt_manager.core.monitoring_engine import MonitoringEngine as ME
+                from dcm_pfsense_apt_manager.core.ssh_client import PFSenseSSHClient
+
+                PFSenseSSHClient.clear_cooldown()
+
+                fw_settings = SettingsManager(str(config_file)).load_settings()
+                pf_client = PFSenseClient(
+                    fw_settings.pfsense_host,
+                    fw_settings.pfsense_username,
+                    fw_settings.pfsense_password,
+                )
+                cfg_mgr = ConfigurationManager(str(firewall_registry.get_baseline_dir(profile.id)))
+                chg_log = ChangeLogger(str(firewall_registry.get_log_file(profile.id)))
+                engine = ME(pf_client, cfg_mgr, fw_settings, chg_log)
+
+                tq = app.config.get('task_queue')
+                if tq:
+                    engine.set_task_queue(tq, profile.id)
+
+                # Step 1: Capture baseline synchronously BEFORE monitoring
+                if capture_baseline:
+                    try:
+                        engine.capture_baseline()
+                    except Exception:
+                        pass  # Non-fatal
+
+                # Step 2: Start monitoring AFTER baseline exists
+                if enable_monitoring:
+                    with _fw_engines_lock:
+                        _fw_engines[profile.id] = engine
+                        _fw_engine_failures.pop(profile.id, None)
+                    engine.start_monitoring()
+            except Exception:
+                pass  # Non-fatal — firewall is still added
+
+        # Wake the health check scheduler so it picks up the new firewall immediately
+        try:
+            health_check_scheduler.notify()
+        except Exception:
+            pass
 
         return jsonify({'success': True, 'firewall_id': profile.id})
     except Exception as e:
@@ -603,7 +896,8 @@ def add_firewall():
 
 
 @app.route('/api/firewalls/<fw_id>/update', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def update_firewall_profile(fw_id):
     """Update firewall display name and notes."""
     try:
@@ -621,7 +915,8 @@ def update_firewall_profile(fw_id):
 
 
 @app.route('/api/firewalls/<fw_id>/remove', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def remove_firewall(fw_id):
     """Remove a firewall from the registry."""
     try:
@@ -659,25 +954,32 @@ def _save_global_settings(data):
 
 
 @app.route('/api/global-settings', methods=['GET'])
-@auth.login_required
+@login_required
 def get_global_settings():
     """Return global application settings."""
-    return jsonify(_load_global_settings())
+    settings = _load_global_settings()
+    # Ensure central_baseline_sound_enabled has a default value
+    settings.setdefault('central_baseline_sound_enabled', True)
+    return jsonify(settings)
 
 
 @app.route('/api/global-settings', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def update_global_settings():
     """Update global application settings (merges with existing)."""
     data = request.get_json(silent=True) or {}
     current = _load_global_settings()
     current.update(data)
+    # Ensure central_baseline_sound_enabled has a default value
+    current.setdefault('central_baseline_sound_enabled', True)
     _save_global_settings(current)
     return jsonify({'success': True, **current})
 
 
 @app.route('/api/welcome-dismiss', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def dismiss_welcome():
     """Mark the welcome banner as dismissed for this installation."""
     current = _load_global_settings()
@@ -699,7 +1001,8 @@ def _parse_fw_response(resp):
 
 
 @app.route('/api/bulk/monitoring/start', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def bulk_start_monitoring():
     """Start monitoring on all registered firewalls."""
     from dcm_pfsense_apt_manager.web.fw_routes import fw_start_monitoring
@@ -723,7 +1026,8 @@ def bulk_start_monitoring():
 
 
 @app.route('/api/bulk/monitoring/stop', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def bulk_stop_monitoring():
     """Stop monitoring on all registered firewalls."""
     from dcm_pfsense_apt_manager.web.fw_routes import fw_stop_monitoring
@@ -747,7 +1051,8 @@ def bulk_stop_monitoring():
 
 
 @app.route('/api/bulk/enforcement', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def bulk_toggle_enforcement():
     """Enable or disable enforcement on all registered firewalls."""
     from dcm_pfsense_apt_manager.web.fw_routes import fw_toggle_enforcement
@@ -773,7 +1078,8 @@ def bulk_toggle_enforcement():
 
 
 @app.route('/api/bulk/baseline/capture', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def bulk_capture_baseline():
     """Queue baseline capture for all registered firewalls."""
     from dcm_pfsense_apt_manager.web.fw_routes import fw_capture_baseline
@@ -797,7 +1103,8 @@ def bulk_capture_baseline():
 
 
 @app.route('/api/bulk/scan', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def bulk_trigger_scan():
     """Queue a scan for all registered firewalls."""
     from dcm_pfsense_apt_manager.web.fw_routes import fw_trigger_scan
@@ -821,7 +1128,7 @@ def bulk_trigger_scan():
 
 
 @app.route('/api/firewalls/<fw_id>/status', methods=['GET'])
-@auth.login_required
+@login_required
 def get_firewall_status(fw_id):
     """Rich status check for a firewall (used by central view).
 
@@ -865,28 +1172,34 @@ def get_firewall_status(fw_id):
                     last_scan_time = status.get('last_scan_time')
                     last_enforcement_time = status.get('last_enforcement_time')
                     failure_count = status.get('failure_count', 0)
+                    # Prefer engine's in-memory state for baseline match
+                    prev_match_dict = getattr(engine, '_previous_baseline_match', {})
+                    if isinstance(prev_match_dict, dict):
+                        prev_match = prev_match_dict.get(fw_id)
+                        if prev_match is not None:
+                            baseline_match = prev_match  # True = matches, False = drift
                 except Exception:
                     pass
 
-            # Determine baseline match from change log (same source as
-            # the individual firewall dashboard).
-            try:
-                log_file = firewall_registry.get_log_file(fw_id)
-                change_logger_inst = ChangeLogger(str(log_file))
-                recent = change_logger_inst.get_logs()[-20:]
-                for entry in reversed(recent):
-                    if getattr(entry, 'event_type', None) == 'change_detected':
-                        details = getattr(entry, 'details', {}) or {}
-                        has_changes = details.get('has_changes')
-                        if has_changes is True:
-                            baseline_match = False
-                        elif has_changes is False:
-                            baseline_match = True
-                        if not last_scan_time and hasattr(entry, 'timestamp') and entry.timestamp:
-                            last_scan_time = entry.timestamp.isoformat()
-                        break
-            except Exception:
-                pass
+            # Fall back to change log if engine didn't provide baseline_match
+            if baseline_match is None:
+                try:
+                    log_file = firewall_registry.get_log_file(fw_id)
+                    change_logger_inst = ChangeLogger(str(log_file))
+                    recent = change_logger_inst.get_logs()[-20:]
+                    for entry in reversed(recent):
+                        if getattr(entry, 'event_type', None) == 'change_detected':
+                            details = getattr(entry, 'details', {}) or {}
+                            has_changes = details.get('has_changes')
+                            if has_changes is True:
+                                baseline_match = False
+                            elif has_changes is False:
+                                baseline_match = True
+                            if not last_scan_time and hasattr(entry, 'timestamp') and entry.timestamp:
+                                last_scan_time = entry.timestamp.isoformat()
+                            break
+                except Exception:
+                    pass
 
             # Resolve baseline_id to human-readable label
             try:
@@ -928,7 +1241,7 @@ def get_firewall_status(fw_id):
 
 
 @app.route('/api/firewalls/<fw_id>/live-check', methods=['GET'])
-@auth.login_required
+@login_required
 def get_firewall_live_check(fw_id):
     """Live connection test for a single firewall.
 
@@ -948,7 +1261,7 @@ def get_firewall_live_check(fw_id):
 # ============================================
 
 @app.route('/fw/<fw_id>/')
-@auth.login_required
+@login_required
 def fw_dashboard(fw_id):
     """Dashboard showing current monitoring status for a specific firewall."""
     config_file = firewall_registry.get_config_file(fw_id)
@@ -977,7 +1290,7 @@ def fw_dashboard(fw_id):
 
 
 @app.route('/fw/<fw_id>/baseline')
-@auth.login_required
+@login_required
 def fw_baseline_management(fw_id):
     """Baseline management page for a specific firewall."""
     try:
@@ -1001,7 +1314,7 @@ def fw_baseline_management(fw_id):
 
 
 @app.route('/fw/<fw_id>/logs')
-@auth.login_required
+@login_required
 def fw_view_logs(fw_id):
     """Logs viewing page for a specific firewall."""
     try:
@@ -1018,7 +1331,7 @@ def fw_view_logs(fw_id):
 
 
 @app.route('/fw/<fw_id>/sessions-audit')
-@auth.login_required
+@login_required
 def fw_sessions_audit_page(fw_id):
     """Session audit log page for a specific firewall."""
     try:
@@ -1029,29 +1342,23 @@ def fw_sessions_audit_page(fw_id):
 
 
 @app.route('/fw/<fw_id>/diff-viewer')
-@auth.login_required
+@login_required
 def fw_diff_viewer(fw_id):
     """Render the diff viewer page for a specific firewall."""
     return render_template('diff_viewer.html')
 
 
 @app.route('/fw/<fw_id>/hardening')
-@auth.login_required
+@login_required
 def fw_hardening_page(fw_id):
     """APT Hardening page for a specific firewall."""
     return render_template('hardening.html')
 
 
-@app.route('/fw/<fw_id>/guide')
-@auth.login_required
-def fw_guide_page(fw_id):
-    """Guide page for a specific firewall."""
-    return render_template('guide.html')
-
 
 # Legacy routes (redirect to firewalls page or first firewall)
 @app.route('/baseline')
-@auth.login_required
+@login_required
 def baseline_management():
     """Legacy baseline route - redirect to firewalls page."""
     firewalls = firewall_registry.list_firewalls()
@@ -1061,7 +1368,7 @@ def baseline_management():
 
 
 @app.route('/logs')
-@auth.login_required
+@login_required
 def view_logs():
     """Legacy logs route."""
     firewalls = firewall_registry.list_firewalls()
@@ -1071,7 +1378,7 @@ def view_logs():
 
 
 @app.route('/sessions-audit')
-@auth.login_required
+@login_required
 def sessions_audit_page():
     """Legacy session audit route."""
     firewalls = firewall_registry.list_firewalls()
@@ -1082,21 +1389,22 @@ def sessions_audit_page():
 
 
 @app.route('/init', methods=['GET', 'POST'])
-@auth.login_required
+@login_required
 def initialize():
     """Legacy init route - redirect to firewalls page for adding a new firewall."""
     return redirect(url_for('firewalls_page'))
 
 
 @app.route('/settings', methods=['GET', 'POST'])
-@auth.login_required
+@login_required
 def central_settings_page():
     """Central settings page for concurrency and health check settings."""
     return render_template('central_settings.html')
 
 
 @app.route('/settings/connection', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def update_pfsense_connection():
     """Legacy connection update - redirect."""
     firewalls = firewall_registry.list_firewalls()
@@ -1106,7 +1414,8 @@ def update_pfsense_connection():
 
 
 @app.route('/api/test-pfsense', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def test_pfsense_connection():
     """Test PFSense web connection."""
     try:
@@ -1139,7 +1448,8 @@ def test_pfsense_connection():
 # API Endpoints
 
 @app.route('/api/scan', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def trigger_scan():
     """Trigger a manual configuration scan (non-blocking).
 
@@ -1163,7 +1473,7 @@ def trigger_scan():
 
 
 @app.route('/api/diff')
-@auth.login_required
+@login_required
 def get_config_diff():
     """Get the raw diff between baseline and current configuration."""
     import difflib
@@ -1297,14 +1607,15 @@ def get_config_diff():
 
 
 @app.route('/diff-viewer')
-@auth.login_required
+@login_required
 def diff_viewer():
     """Render the diff viewer page."""
     return render_template('diff_viewer.html')
 
 
 @app.route('/api/enforce', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def trigger_enforcement():
     """Trigger manual enforcement (non-blocking).
 
@@ -1327,7 +1638,8 @@ def trigger_enforcement():
 
 
 @app.route('/api/enforce/stream', methods=['GET'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def trigger_enforcement_stream():
     """Trigger enforcement with Server-Sent Events for live output."""
     import queue
@@ -1491,7 +1803,7 @@ def trigger_enforcement_stream():
 
 
 @app.route('/api/status', methods=['GET'])
-@auth.login_required
+@login_required
 def get_status():
     """Get current monitoring and enforcement status.
     
@@ -1526,7 +1838,8 @@ def get_status():
 
 
 @app.route('/api/reset', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def reset_application():
     """Reset application - delete all data (config, baselines, logs)."""
     try:
@@ -1568,8 +1881,126 @@ def reset_application():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+@app.route('/api/factory-reset', methods=['POST'])
+@login_required
+@role_required('admin')
+def factory_reset():
+    """Factory reset — wipe all files in the config volume and data directory."""
+    import shutil
+
+    try:
+        global monitoring_engine
+
+        # Stop monitoring if running
+        if monitoring_engine:
+            try:
+                monitoring_engine.stop_monitoring()
+            except Exception:
+                pass
+            monitoring_engine = None
+
+        # Stop all per-firewall engines
+        with _fw_engines_lock:
+            for fw_id, engine in list(_fw_engines.items()):
+                try:
+                    if engine:
+                        engine.stop_monitoring()
+                except Exception:
+                    pass
+            _fw_engines.clear()
+            _fw_engine_failures.clear()
+
+        # Stop health check scheduler
+        try:
+            health_check_scheduler.stop()
+        except Exception:
+            pass
+
+        # Clear health check cache
+        try:
+            with health_check_cache._lock:
+                health_check_cache._results.clear()
+                health_check_cache._cooldowns.clear()
+        except Exception:
+            pass
+
+        # Clear task queue (in-memory + persistence file)
+        try:
+            task_queue.clear_all()
+        except Exception:
+            pass
+
+        # Shut down engine cache
+        try:
+            engine_cache.shutdown_all()
+        except Exception:
+            pass
+
+        # Wipe the data directory (DCM_DATA_DIR / /data)
+        if DEFAULT_CONFIG_DIR.exists():
+            for child in DEFAULT_CONFIG_DIR.iterdir():
+                try:
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
+                except Exception:
+                    pass
+
+        # Wipe the /app/config volume mount
+        config_vol = Path('/app/config')
+        if config_vol.exists() and config_vol.is_dir():
+            for child in config_vol.iterdir():
+                try:
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
+                except Exception:
+                    pass
+
+        # Wipe the /app/logs volume mount
+        logs_vol = Path('/app/logs')
+        if logs_vol.exists() and logs_vol.is_dir():
+            for child in logs_vol.iterdir():
+                try:
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
+                except Exception:
+                    pass
+
+        # Reinitialize UserStore so it bootstraps with default admin/admin
+        store_path = os.path.join('config', 'users.json')
+        fresh_store = UserStore(store_path)
+        app.config['user_store'] = fresh_store
+
+        # Clear the session so the user is logged out
+        from flask import session as flask_session
+        flask_session.clear()
+
+        # Schedule a process exit after a short delay so the HTTP response
+        # flushes first. Docker's restart policy (unless-stopped) will
+        # restart the container with a completely clean in-memory state.
+        import threading as _threading
+        def _exit_after_delay():
+            import time, os as _os
+            time.sleep(1)
+            logger.info("Factory reset complete — exiting process for container restart")
+            _os._exit(0)
+        _threading.Thread(target=_exit_after_delay, daemon=True).start()
+
+        return jsonify({
+            'success': True,
+            'message': 'Factory reset complete. Container will restart.'
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
 @app.route('/api/recent-activity', methods=['GET'])
-@auth.login_required
+@login_required
 def get_recent_activity():
     """Get recent activity for dashboard refresh.
     
@@ -1719,7 +2150,8 @@ def get_recent_activity():
 
 
 @app.route('/api/update-credentials', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def update_credentials():
     """Update web interface credentials."""
     try:
@@ -1753,7 +2185,8 @@ def update_credentials():
 
 
 @app.route('/api/test-ssh', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def test_ssh_connection():
     """Test SSH connection to PFSense."""
     try:
@@ -1806,7 +2239,8 @@ def test_ssh_connection():
 
 
 @app.route('/api/test-syslog', methods=['POST'])
-@auth.login_required
+@login_required
+@role_required('admin')
 def test_syslog():
     """Send a test message to syslog server."""
     import socket
@@ -1844,7 +2278,7 @@ def test_syslog():
 
 
 @app.route('/api/connectivity/http', methods=['GET'])
-@auth.login_required
+@login_required
 def check_http_connectivity():
     """Check HTTP connectivity to PFSense (reads from HealthCheckCache)."""
     try:
@@ -1872,7 +2306,7 @@ def check_http_connectivity():
 
 
 @app.route('/api/connectivity/ssh', methods=['GET'])
-@auth.login_required
+@login_required
 def check_ssh_connectivity():
     """Check SSH connectivity to PFSense (reads from HealthCheckCache)."""
     try:
@@ -2046,5 +2480,5 @@ if __name__ == '__main__':
     # Ensure config directory exists
     DEFAULT_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     
-    # Run the app
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    # Run the app via SocketIO
+    socketio.run(app, host='0.0.0.0', port=5000, debug=True)

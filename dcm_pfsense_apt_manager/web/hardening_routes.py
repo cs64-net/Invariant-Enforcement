@@ -23,21 +23,12 @@ WHITELIST_TABLE = 'dcm_whitelist'
 
 @hardening_bp.before_request
 def require_auth():
-    """Require authentication for all hardening routes."""
-    from dcm_pfsense_apt_manager.web.app import users
-    from werkzeug.security import check_password_hash
-
-    auth_header = request.authorization
-    if auth_header:
-        username = auth_header.username
-        password = auth_header.password
-        if username in users and check_password_hash(users.get(username), password):
-            return None  # Auth OK
-
-    response = jsonify({'error': 'Unauthorized access'})
-    response.status_code = 401
-    response.headers['WWW-Authenticate'] = 'Basic realm="Login Required"'
-    return response
+    """Require session authentication for all hardening routes."""
+    from flask import session, redirect, url_for
+    if not session.get('user_id'):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'Unauthorized access'}), 401
+        return redirect(url_for('auth.login'))
 
 
 def _get_deps():
@@ -679,7 +670,7 @@ def check_active_sessions():
 
 @hardening_bp.route('/api/hardening/check-system-users')
 def check_system_users():
-    """Check /etc/passwd for non-standard users."""
+    """Check /etc/passwd for all users, flagging non-standard ones."""
     try:
         deps = _get_deps()
         ssh_client = deps['get_ssh_client']()
@@ -695,29 +686,93 @@ def check_system_users():
             'polkitd', 'admin'
         }
 
+        all_users = []
         non_standard = []
         for line in stdout.strip().split('\n'):
             if line.strip() and ':' in line:
                 parts = line.split(':')
                 username = parts[0]
                 uid = parts[2] if len(parts) > 2 else ''
+                gecos = parts[4] if len(parts) > 4 else ''
+                home = parts[5] if len(parts) > 5 else ''
                 shell = parts[6] if len(parts) > 6 else ''
 
-                if username not in standard_users:
+                is_standard = username in standard_users
+                suspicious = False
+                if not is_standard:
                     suspicious = shell not in ['/usr/sbin/nologin', '/bin/false', '/sbin/nologin', '']
                     if uid.isdigit() and int(uid) >= 1000:
                         suspicious = True
 
-                    non_standard.append({
-                        'username': username,
-                        'uid': uid,
-                        'shell': shell,
-                        'suspicious': suspicious
-                    })
+                user_entry = {
+                    'username': username,
+                    'uid': uid,
+                    'gecos': gecos,
+                    'home': home,
+                    'shell': shell,
+                    'standard': is_standard,
+                    'suspicious': suspicious
+                }
+                all_users.append(user_entry)
+                if not is_standard:
+                    non_standard.append(user_entry)
 
         return jsonify({
             'success': True,
+            'all_users': all_users,
             'non_standard_users': non_standard
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)})
+
+
+@hardening_bp.route('/api/hardening/check-listening-ports')
+def check_listening_ports():
+    """Check all listening ports on the firewall."""
+    try:
+        deps = _get_deps()
+        ssh_client = deps['get_ssh_client']()
+
+        stdout, _, _ = ssh_client.execute_command('sockstat -4 -l')
+        stdout6, _, _ = ssh_client.execute_command('sockstat -6 -l')
+        ssh_client.disconnect()
+
+        lines = stdout.strip().split('\n')
+        lines6 = stdout6.strip().split('\n')
+
+        ports = []
+        seen = set()
+        for line in (lines + lines6)[1:]:  # skip header
+            parts = line.split()
+            if len(parts) >= 6:
+                user = parts[0]
+                command = parts[1]
+                pid = parts[2]
+                proto = parts[4] if len(parts) > 4 else ''
+                local = parts[5] if len(parts) > 5 else ''
+
+                key = f"{proto}:{local}"
+                if key in seen:
+                    continue
+                seen.add(key)
+
+                port = local.rsplit(':', 1)[-1] if ':' in local else ''
+                bind_addr = local.rsplit(':', 1)[0] if ':' in local else local
+
+                ports.append({
+                    'user': user,
+                    'command': command,
+                    'pid': pid,
+                    'proto': proto,
+                    'bind_address': bind_addr,
+                    'port': port,
+                    'local': local
+                })
+
+        return jsonify({
+            'success': True,
+            'ports': ports,
+            'raw_output': stdout + '\n' + stdout6
         })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})
