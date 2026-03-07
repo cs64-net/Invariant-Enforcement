@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Invariant Enforcement{% endblock %}</title>
+    
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.min.css">
+    
+    <style>
+        :root {
+            --dcm-primary: #0d6efd;
+            --dcm-secondary: #6c757d;
+            --dcm-success: #198754;
+            --dcm-danger: #dc3545;
+            --dcm-warning: #ffc107;
+        }
+        
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+        }
+        
+        .navbar-brand {
+            font-weight: 700;
+            font-size: 1.3rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .card {
+            border: none;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+        }
+        
+        .card-header {
+            background: rgba(255, 255, 255, 0.08);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px 15px 0 0 !important;
+            font-weight: 600;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+        }
+        
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(102, 126, 234, 0.4);
+        }
+        
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-weight: 600;
+        }
+        
+        .alert {
+            border: none;
+            border-radius: 10px;
+        }
+    </style>
+    
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-lg">
+        <div class="container-fluid">
+            <a class="navbar-brand d-flex align-items-center" href="/">
+                <img src="/assets/logo.svg" alt="Logo" height="30" class="me-2">
+                Invariant Enforcement
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#centralNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="centralNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'firewalls_page' %}active{% endif %}" href="/">
+                            <i class="bi bi-shield-lock me-1"></i> Firewalls
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'task_queue_page' %}active{% endif %}" href="/task-queue">
+                            <i class="bi bi-list-task me-1"></i> Task Queue
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'activity_log_page' %}active{% endif %}" href="/activity-log">
+                            <i class="bi bi-journal-text me-1"></i> Activity Log
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'central_settings_page' %}active{% endif %}" href="/settings">
+                            <i class="bi bi-gear me-1"></i> Settings
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'central_guide_page' %}active{% endif %}" href="/guide">
+                            <i class="bi bi-book me-1"></i> Guide
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="container-fluid py-4">
+        {% block content %}{% endblock %}
+    </div>
+
+    <!-- Footer -->
+    <footer class="mt-5 py-3 text-center text-muted">
+        <div class="container">
+            <p class="mb-0">
+                <small>
+                    &copy; {{ current_year }} Invariant Enforcement — Cyber Membrane Suite
+                </small>
+            </p>
+        </div>
+    </footer>
+
+    <!-- Bootstrap 5 JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    {% if show_welcome %}
+    <!-- ═══ Welcome Banner ═══ -->
+    <style>
+        @keyframes welcomePulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(102,126,234,0.4); }
+            50% { box-shadow: 0 0 0 12px rgba(102,126,234,0); }
+        }
+        @keyframes welcomeSlideIn {
+            from { opacity: 0; transform: translateY(30px) scale(0.95); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes welcomeIconFloat {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-6px); }
+        }
+        @keyframes welcomeGradient {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        .welcome-modal .modal-content {
+            border-radius: 1.5rem;
+            border: 1px solid rgba(102,126,234,0.2);
+            overflow: hidden;
+            animation: welcomeSlideIn 0.5s ease;
+            background: rgba(20,22,30,0.95);
+            backdrop-filter: blur(24px);
+        }
+        .welcome-hero {
+            background: linear-gradient(135deg, rgba(102,126,234,0.12), rgba(118,75,162,0.08), rgba(25,135,84,0.06));
+            background-size: 200% 200%;
+            animation: welcomeGradient 6s ease infinite;
+            padding: 2.5rem 2rem 1.5rem;
+            text-align: center;
+        }
+        .welcome-logo-ring {
+            width: 5rem; height: 5rem;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            display: inline-flex; align-items: center; justify-content: center;
+            margin-bottom: 1rem;
+            animation: welcomePulse 2s ease infinite;
+        }
+        .welcome-logo-ring img { filter: brightness(10); width: 2.5rem; height: 2.5rem; }
+        .welcome-feature {
+            text-align: center;
+            padding: 0.75rem 0.5rem;
+            opacity: 0;
+            animation: welcomeSlideIn 0.4s ease forwards;
+        }
+        .welcome-feature:nth-child(1) { animation-delay: 0.15s; }
+        .welcome-feature:nth-child(2) { animation-delay: 0.25s; }
+        .welcome-feature:nth-child(3) { animation-delay: 0.35s; }
+        .welcome-feature:nth-child(4) { animation-delay: 0.45s; }
+        .welcome-feature:nth-child(5) { animation-delay: 0.55s; }
+        .welcome-feat-icon {
+            width: 2.75rem; height: 2.75rem;
+            border-radius: 0.75rem;
+            display: inline-flex; align-items: center; justify-content: center;
+            font-size: 1.15rem;
+            margin-bottom: 0.4rem;
+            animation: welcomeIconFloat 3s ease-in-out infinite;
+        }
+        .welcome-feature:nth-child(2) .welcome-feat-icon { animation-delay: 0.5s; }
+        .welcome-feature:nth-child(3) .welcome-feat-icon { animation-delay: 1s; }
+        .welcome-feature:nth-child(4) .welcome-feat-icon { animation-delay: 1.5s; }
+        .welcome-feature:nth-child(5) .welcome-feat-icon { animation-delay: 2s; }
+        .welcome-cta {
+            opacity: 0;
+            animation: welcomeSlideIn 0.4s ease forwards;
+            animation-delay: 0.65s;
+        }
+        .welcome-suite {
+            opacity: 0;
+            animation: welcomeSlideIn 0.4s ease forwards;
+            animation-delay: 0.6s;
+        }
+    </style>
+    <div class="modal fade welcome-modal" id="welcomeModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="welcome-hero">
+                    <div class="welcome-logo-ring">
+                        <img src="/assets/logo.svg" alt="">
+                    </div>
+                    <h4 class="fw-bold mb-1" style="color:#fff;">Welcome to Invariant Enforcement</h4>
+                    <p class="small mb-0" style="color:rgba(255,255,255,0.5);">Cyber Membrane Suite — Configuration integrity for your network</p>
+                </div>
+                <div class="modal-body px-4 pt-3 pb-2">
+                    <div class="row g-0">
+                        <div class="col welcome-feature">
+                            <div class="welcome-feat-icon bg-success bg-opacity-10 text-success"><i class="bi bi-shield-lock"></i></div>
+                            <h6 class="fw-bold small mb-1" style="color:#fff;">Baseline Enforcement</h6>
+                            <p class="small mb-0" style="color:rgba(255,255,255,0.45); font-size:0.75rem;">Capture known-good configs and auto-revert unauthorised changes</p>
+                        </div>
+                        <div class="col welcome-feature">
+                            <div class="welcome-feat-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-eye"></i></div>
+                            <h6 class="fw-bold small mb-1" style="color:#fff;">Live Monitoring</h6>
+                            <p class="small mb-0" style="color:rgba(255,255,255,0.45); font-size:0.75rem;">Continuous drift detection with real-time alerts and sound notifications</p>
+                        </div>
+                        <div class="col welcome-feature">
+                            <div class="welcome-feat-icon bg-danger bg-opacity-10 text-danger"><i class="bi bi-activity"></i></div>
+                            <h6 class="fw-bold small mb-1" style="color:#fff;">Health Checks</h6>
+                            <p class="small mb-0" style="color:rgba(255,255,255,0.45); font-size:0.75rem;">Background HTTP and SSH connectivity monitoring across all firewalls</p>
+                        </div>
+                        <div class="col welcome-feature">
+                            <div class="welcome-feat-icon bg-warning bg-opacity-10 text-warning"><i class="bi bi-hdd-rack"></i></div>
+                            <h6 class="fw-bold small mb-1" style="color:#fff;">Multi-Firewall</h6>
+                            <p class="small mb-0" style="color:rgba(255,255,255,0.45); font-size:0.75rem;">Manage 100+ pfSense devices from a single enterprise dashboard</p>
+                        </div>
+                        <div class="col welcome-feature">
+                            <div class="welcome-feat-icon bg-info bg-opacity-10 text-info"><i class="bi bi-shield-check"></i></div>
+                            <h6 class="fw-bold small mb-1" style="color:#fff;">Hardening</h6>
+                            <p class="small mb-0" style="color:rgba(255,255,255,0.45); font-size:0.75rem;">Security hardening checks and best-practice recommendations</p>
+                        </div>
+                    </div>
+                    <!-- Other Cyber Membrane products -->
+                    <div class="welcome-suite mt-3 pt-3" style="border-top:1px solid rgba(255,255,255,0.06);">
+                        <p class="text-center small mb-2" style="color:rgba(255,255,255,0.35);"><i class="bi bi-grid me-1"></i>Part of the Cyber Membrane Suite</p>
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <div style="border:1px solid rgba(255,255,255,0.06); border-radius:0.75rem; padding:0.75rem; text-align:center;">
+                                    <i class="bi bi-shield-slash text-danger me-1"></i>
+                                    <span class="small fw-bold" style="color:#fff;">IP Active Response</span>
+                                    <p class="small mb-0 mt-1" style="color:rgba(255,255,255,0.35); font-size:0.7rem;">Network-wide IP blocking and honeypot auto-response</p>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div style="border:1px solid rgba(255,255,255,0.06); border-radius:0.75rem; padding:0.75rem; text-align:center;">
+                                    <i class="bi bi-terminal text-info me-1"></i>
+                                    <span class="small fw-bold" style="color:#fff;">Rapid Action</span>
+                                    <p class="small mb-0 mt-1" style="color:rgba(255,255,255,0.35); font-size:0.7rem;">Multi-device command execution and password rotation</p>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div style="border:1px solid rgba(255,255,255,0.06); border-radius:0.75rem; padding:0.75rem; text-align:center;">
+                                    <i class="bi bi-broadcast text-danger me-1"></i>
+                                    <span class="small fw-bold" style="color:#fff;">PulseScan</span>
+                                    <p class="small mb-0 mt-1" style="color:rgba(255,255,255,0.35); font-size:0.7rem;">High-speed network scanner with real-time visualisation</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-center pb-3 welcome-cta" style="border-top:1px solid rgba(255,255,255,0.06);">
+                    <button type="button" class="btn btn-primary px-4" data-bs-dismiss="modal">
+                        <i class="bi bi-rocket-takeoff me-1"></i>Get Started
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+    (function(){
+        var wm = new bootstrap.Modal(document.getElementById('welcomeModal'));
+        wm.show();
+        document.getElementById('welcomeModal').addEventListener('hidden.bs.modal', function(){
+            fetch('/api/welcome-dismiss', {method:'POST'}).catch(function(){});
+        });
+    })();
+    </script>
+    {% endif %}
+    
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

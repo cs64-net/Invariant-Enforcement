@@ -1,0 +1,251 @@
+{% extends "base_central.html" %}
+
+{% block title %}Task Queue - Invariant Enforcement{% endblock %}
+
+{% block extra_css %}
+<style>
+    .task-row { transition: background 0.2s; }
+    .task-row:hover { background: rgba(255,255,255,0.05); }
+    .status-pending { color: #ffc107; }
+    .status-in_progress { color: #0dcaf0; }
+    .status-completed { color: #198754; }
+    .status-failed { color: #dc3545; }
+    .status-cancelled { color: #6c757d; }
+    .stat-card { border-radius: 12px; padding: 1rem; text-align: center; background: rgba(255,255,255,0.05); }
+    .stat-card .stat-value { font-size: 2rem; font-weight: 700; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { animation: spin 1s linear infinite; display: inline-block; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+    <div class="col-12">
+        <h1 class="mb-3"><i class="bi bi-list-task me-2"></i>Task Queue</h1>
+    </div>
+</div>
+
+<div class="row mb-3 g-3">
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value status-pending" id="statPending">0</div><small class="text-muted">Pending</small></div></div>
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value status-in_progress" id="statInProgress">0</div><small class="text-muted">In Progress</small></div></div>
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value status-completed" id="statCompleted">0</div><small class="text-muted">Completed</small></div></div>
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value status-failed" id="statFailed">0</div><small class="text-muted">Failed</small></div></div>
+</div>
+
+<!-- Filter bar -->
+<div class="row mb-3">
+    <div class="col-md-3">
+        <select class="form-select form-select-sm" id="taskFilterStatus">
+            <option value="">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="in_progress">In Progress</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="cancelled">Cancelled</option>
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select form-select-sm" id="taskFilterType">
+            <option value="">All Types</option>
+            <option value="scan">Scan</option>
+            <option value="baseline_capture">Baseline Capture</option>
+            <option value="enforcement">Enforcement</option>
+            <option value="monitoring_start">Monitoring Start</option>
+            <option value="monitoring_stop">Monitoring Stop</option>
+            <option value="health_check">Health Check</option>
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select form-select-sm" id="taskFilterFirewall">
+            <option value="">All Firewalls</option>
+        </select>
+    </div>
+    <div class="col-md-3 text-end">
+        <button class="btn btn-sm btn-outline-secondary me-2" id="toggleHealthChecks" onclick="toggleHideHealthChecks()" title="Hide/show health check tasks"><i class="bi bi-heart-pulse me-1"></i><span id="toggleHealthChecksLabel">Hide Health Checks</span></button>
+        <button class="btn btn-sm btn-outline-danger me-2" onclick="clearAllTasks()" title="Clear all tasks"><i class="bi bi-trash me-1"></i>Clear All</button>
+        <span class="text-muted small"><i class="bi bi-arrow-repeat me-1"></i>Auto-refresh: 3s</span>
+    </div>
+</div>
+
+<!-- Per-page selector -->
+<div class="row mb-2">
+    <div class="col-md-3">
+        <select class="form-select form-select-sm" id="taskPerPage">
+            <option value="25">25 per page</option>
+            <option value="50" selected>50 per page</option>
+            <option value="100">100 per page</option>
+            <option value="200">200 per page</option>
+        </select>
+    </div>
+    <div class="col-md-9 text-end">
+        <small class="text-muted" id="taskPaginationInfo"></small>
+    </div>
+</div>
+
+<!-- Task table -->
+<div class="table-responsive">
+    <table class="table table-dark table-sm table-hover">
+        <thead>
+            <tr>
+                <th>Status</th>
+                <th>Type</th>
+                <th>Firewall</th>
+                <th>Created</th>
+                <th>Duration</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="taskTableBody">
+            <tr><td colspan="6" class="text-center text-muted py-4">Loading tasks...</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- Pagination -->
+<nav id="taskPagination" class="d-flex justify-content-center"></nav>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let _taskRefreshTimer = null;
+let _fwNames = {};
+let _taskPage = 1;
+let _hideHealthChecks = false;
+
+const STATUS_ICONS = {
+    pending: '<i class="bi bi-clock status-pending"></i>',
+    in_progress: '<i class="bi bi-arrow-repeat status-in_progress spin"></i>',
+    completed: '<i class="bi bi-check-circle status-completed"></i>',
+    failed: '<i class="bi bi-x-circle status-failed"></i>',
+    cancelled: '<i class="bi bi-slash-circle status-cancelled"></i>',
+};
+
+function formatTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function taskDuration(task) {
+    if (!task.started_at) return '—';
+    const start = new Date(task.started_at);
+    const end = task.completed_at ? new Date(task.completed_at) : new Date();
+    const secs = Math.round((end - start) / 1000);
+    if (secs < 60) return secs + 's';
+    return Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
+}
+
+function fwLabel(fwId) {
+    const name = _fwNames[fwId];
+    if (name) return name + ' (' + fwId + ')';
+    return fwId;
+}
+
+function loadFwNames() {
+    return fetch('/api/firewalls/names').then(r => r.json()).then(data => {
+        _fwNames = data;
+        const sel = document.getElementById('taskFilterFirewall');
+        const current = sel.value;
+        sel.innerHTML = '<option value="">All Firewalls</option>';
+        Object.entries(data).forEach(([id, name]) => {
+            const opt = document.createElement('option');
+            opt.value = id; opt.textContent = name + ' (' + id + ')';
+            if (id === current) opt.selected = true;
+            sel.appendChild(opt);
+        });
+    }).catch(() => {});
+}
+
+function refreshTasks() {
+    const statusFilter = document.getElementById('taskFilterStatus').value;
+    const typeFilter = document.getElementById('taskFilterType').value;
+    const fwFilter = document.getElementById('taskFilterFirewall').value;
+    const perPage = parseInt(document.getElementById('taskPerPage').value) || 50;
+    let url = '/api/tasks?page=' + _taskPage + '&per_page=' + perPage + '&';
+    if (statusFilter) url += 'status=' + statusFilter + '&';
+    if (typeFilter) url += 'task_type=' + typeFilter + '&';
+    if (fwFilter) url += 'firewall_id=' + fwFilter + '&';
+
+    const namesReady = Object.keys(_fwNames).length > 0 ? Promise.resolve() : loadFwNames();
+    namesReady.then(() => Promise.all([
+        fetch(url).then(r => r.json()),
+        fetch('/api/tasks/stats').then(r => r.json())
+    ])).then(([taskData, stats]) => {
+        document.getElementById('statPending').textContent = stats.pending || 0;
+        document.getElementById('statInProgress').textContent = stats.in_progress || 0;
+        document.getElementById('statCompleted').textContent = stats.completed || 0;
+        document.getElementById('statFailed').textContent = stats.failed || 0;
+
+        const total = taskData.total || 0;
+        const pages = taskData.pages || 1;
+        const page = taskData.page || 1;
+        document.getElementById('taskPaginationInfo').textContent = 'Showing ' + taskData.count + ' of ' + total + ' tasks (page ' + page + '/' + pages + ')';
+        renderPagination(page, pages);
+
+        const tbody = document.getElementById('taskTableBody');
+        const allTasks = taskData.tasks || [];
+        const tasks = _hideHealthChecks ? allTasks.filter(t => t.type !== 'health_check') : allTasks;
+        if (tasks.length === 0) { tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">No tasks found</td></tr>'; return; }
+
+        tbody.innerHTML = tasks.map(t => {
+            const icon = STATUS_ICONS[t.status] || t.status;
+            let cancelBtn = '';
+            if (t.status === 'pending' || t.status === 'in_progress') cancelBtn = '<button class="btn btn-sm btn-outline-danger" onclick="cancelTask(\'' + t.id + '\')"><i class="bi bi-x-lg"></i></button>';
+            const errorInfo = t.error ? '<br><small class="text-danger">' + t.error.substring(0, 80) + '</small>' : '';
+            return '<tr class="task-row"><td>' + icon + ' ' + t.status.replace('_', ' ') + '</td><td>' + (t.type || '').replace('_', ' ') + '</td><td>' + fwLabel(t.firewall_id || '') + '</td><td>' + formatTime(t.created_at) + '</td><td>' + taskDuration(t) + errorInfo + '</td><td>' + cancelBtn + '</td></tr>';
+        }).join('');
+    }).catch(err => console.error('Task refresh error:', err));
+}
+
+function renderPagination(current, total) {
+    const nav = document.getElementById('taskPagination');
+    if (total <= 1) { nav.innerHTML = ''; return; }
+    let html = '<ul class="pagination pagination-sm">';
+    html += '<li class="page-item ' + (current <= 1 ? 'disabled' : '') + '"><a class="page-link" href="#" onclick="goToPage(' + (current - 1) + ');return false;">&laquo;</a></li>';
+    let start = Math.max(1, current - 3), end = Math.min(total, start + 6);
+    if (end - start < 6) start = Math.max(1, end - 6);
+    for (let i = start; i <= end; i++) html += '<li class="page-item ' + (i === current ? 'active' : '') + '"><a class="page-link" href="#" onclick="goToPage(' + i + ');return false;">' + i + '</a></li>';
+    html += '<li class="page-item ' + (current >= total ? 'disabled' : '') + '"><a class="page-link" href="#" onclick="goToPage(' + (current + 1) + ');return false;">&raquo;</a></li></ul>';
+    nav.innerHTML = html;
+}
+
+function goToPage(p) { _taskPage = Math.max(1, p); refreshTasks(); }
+
+function cancelTask(taskId) {
+    if (!confirm('Cancel this task?')) return;
+    fetch('/api/tasks/' + taskId + '/cancel', { method: 'POST' }).then(r => r.json()).then(data => { if (data.success) refreshTasks(); else alert('Cannot cancel: ' + (data.error || 'unknown error')); }).catch(err => alert('Error: ' + err));
+}
+
+function clearAllTasks() {
+    if (!confirm('Clear ALL tasks from the queue and log? This cannot be undone.')) return;
+    fetch('/api/tasks/clear', { method: 'DELETE' }).then(r => r.json()).then(data => { if (data.success) { _taskPage = 1; refreshTasks(); } else alert('Error: ' + (data.error || 'unknown')); }).catch(err => alert('Error: ' + err));
+}
+
+function toggleHideHealthChecks() {
+    _hideHealthChecks = !_hideHealthChecks;
+    const btn = document.getElementById('toggleHealthChecks');
+    const label = document.getElementById('toggleHealthChecksLabel');
+    if (_hideHealthChecks) {
+        btn.classList.remove('btn-outline-secondary');
+        btn.classList.add('btn-outline-info');
+        label.textContent = 'Show Health Checks';
+    } else {
+        btn.classList.remove('btn-outline-info');
+        btn.classList.add('btn-outline-secondary');
+        label.textContent = 'Hide Health Checks';
+    }
+    refreshTasks();
+}
+
+// Auto-refresh
+refreshTasks();
+_taskRefreshTimer = setInterval(refreshTasks, 3000);
+
+// Filter/page-size change triggers refresh
+document.getElementById('taskFilterStatus').addEventListener('change', function() { _taskPage = 1; refreshTasks(); });
+document.getElementById('taskFilterType').addEventListener('change', function() { _taskPage = 1; refreshTasks(); });
+document.getElementById('taskFilterFirewall').addEventListener('change', function() { _taskPage = 1; refreshTasks(); });
+document.getElementById('taskPerPage').addEventListener('change', function() { _taskPage = 1; refreshTasks(); });
+</script>
+{% endblock %}

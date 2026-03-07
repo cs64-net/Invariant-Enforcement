@@ -1,0 +1,513 @@
+{% extends "base.html" %}
+
+{% block title %}Configuration Diff Viewer - Invariant Enforcement{% endblock %}
+
+{% block extra_css %}
+<style>
+    .diff-container {
+        display: flex;
+        gap: 0;
+        height: calc(100vh - 350px);
+        min-height: 400px;
+    }
+    .diff-panel {
+        flex: 1;
+        overflow: auto;
+        background: #1a1a2e;
+        border: 1px solid #333;
+        font-family: 'Consolas', 'Monaco', monospace;
+        font-size: 12px;
+        line-height: 1.4;
+    }
+    .diff-panel-header {
+        position: sticky;
+        top: 0;
+        background: #16213e;
+        padding: 10px 15px;
+        border-bottom: 1px solid #333;
+        font-weight: bold;
+        z-index: 10;
+    }
+    .diff-content {
+        padding: 10px;
+    }
+    .diff-line {
+        padding: 2px 10px;
+        white-space: pre-wrap;
+        word-break: break-all;
+    }
+    .diff-line-number {
+        display: inline-block;
+        width: 50px;
+        color: #666;
+        text-align: right;
+        padding-right: 10px;
+        user-select: none;
+    }
+    .diff-added {
+        background: rgba(40, 167, 69, 0.2);
+        border-left: 3px solid #28a745;
+    }
+    .diff-removed {
+        background: rgba(220, 53, 69, 0.2);
+        border-left: 3px solid #dc3545;
+    }
+    .diff-unchanged {
+        color: #888;
+    }
+    .diff-highlight {
+        background: rgba(255, 193, 7, 0.3);
+    }
+    .summary-card {
+        background: #1a1a2e;
+        border: 1px solid #333;
+        border-radius: 8px;
+        padding: 15px;
+        margin-bottom: 15px;
+    }
+    .summary-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 5px 0;
+        border-bottom: 1px solid #333;
+    }
+    .summary-item:last-child {
+        border-bottom: none;
+    }
+    .unified-diff {
+        background: #0d1117;
+        border: 1px solid #333;
+        border-radius: 8px;
+        padding: 15px;
+        font-family: 'Consolas', 'Monaco', monospace;
+        font-size: 12px;
+        overflow-x: auto;
+        max-height: 500px;
+        overflow-y: auto;
+    }
+    .unified-line-add {
+        color: #3fb950;
+        background: rgba(46, 160, 67, 0.15);
+    }
+    .unified-line-remove {
+        color: #f85149;
+        background: rgba(248, 81, 73, 0.15);
+    }
+    .unified-line-header {
+        color: #58a6ff;
+    }
+    .tab-content {
+        padding-top: 20px;
+    }
+    .loading-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 0, 0, 0.7);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 9999;
+    }
+    .change-badge {
+        font-size: 0.75rem;
+        padding: 2px 8px;
+        border-radius: 12px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h1>
+                <i class="bi bi-file-diff me-2"></i>
+                Configuration Diff Viewer
+            </h1>
+            <div>
+                <a href="{% if firewall_id %}/fw/{{ firewall_id }}/{% else %}/{% endif %}" class="btn btn-secondary">
+                    <i class="bi bi-arrow-left me-1"></i> Dashboard
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Comparison Mode Selector -->
+<div class="card mb-4">
+    <div class="card-header">
+        <i class="bi bi-sliders me-2"></i>Compare Mode
+    </div>
+    <div class="card-body">
+        <div class="row align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Mode</label>
+                <select class="form-select" id="compareMode" onchange="toggleCompareMode()">
+                    <option value="live">Live vs Baseline</option>
+                    <option value="baselines">Compare Two Baselines</option>
+                </select>
+            </div>
+            <div class="col-md-3" id="baseline1Col" style="display: none;">
+                <label class="form-label">Baseline 1 (Older)</label>
+                <select class="form-select" id="baseline1Select">
+                    <option value="">Loading...</option>
+                </select>
+            </div>
+            <div class="col-md-3" id="baseline2Col" style="display: none;">
+                <label class="form-label">Baseline 2 (Newer)</label>
+                <select class="form-select" id="baseline2Select">
+                    <option value="">Loading...</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-primary" onclick="loadDiff()">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Compare
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loadingOverlay" class="loading-overlay" style="display: none;">
+    <div class="text-center">
+        <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+        <p class="mt-3 text-light">Loading configuration diff...</p>
+    </div>
+</div>
+
+<!-- Error Alert -->
+<div id="errorAlert" class="alert alert-danger d-none" role="alert">
+    <i class="bi bi-exclamation-triangle me-2"></i>
+    <span id="errorMessage"></span>
+</div>
+
+<!-- No Changes Alert -->
+<div id="noChangesAlert" class="alert alert-success d-none" role="alert">
+    <i class="bi bi-check-circle me-2"></i>
+    <strong>No Configuration Drift Detected</strong> - Current configuration matches the baseline.
+</div>
+
+<!-- Summary Section -->
+<div id="summarySection" class="d-none">
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <div class="summary-card">
+                <h5><i class="bi bi-bar-chart me-2"></i>Change Summary</h5>
+                <div class="summary-item">
+                    <span><i class="bi bi-plus-circle text-success me-2"></i>Lines Added</span>
+                    <span class="badge bg-success" id="addedCount">0</span>
+                </div>
+                <div class="summary-item">
+                    <span><i class="bi bi-dash-circle text-danger me-2"></i>Lines Removed</span>
+                    <span class="badge bg-danger" id="removedCount">0</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-8">
+            <div class="summary-card">
+                <h5><i class="bi bi-tags me-2"></i>Changes by Category</h5>
+                <div class="row" id="categorySummary">
+                    <!-- Populated by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabs for different views -->
+    <ul class="nav nav-tabs" id="diffTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="sidebyside-tab" data-bs-toggle="tab" data-bs-target="#sidebyside" type="button" role="tab">
+                <i class="bi bi-layout-split me-1"></i> Side by Side
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="unified-tab" data-bs-toggle="tab" data-bs-target="#unified" type="button" role="tab">
+                <i class="bi bi-list me-1"></i> Unified Diff
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="diffTabContent">
+        <!-- Side by Side View -->
+        <div class="tab-pane fade show active" id="sidebyside" role="tabpanel">
+            <div class="diff-container">
+                <div class="diff-panel">
+                    <div class="diff-panel-header">
+                        <i class="bi bi-archive text-info me-2"></i>
+                        Baseline Configuration
+                    </div>
+                    <div class="diff-content" id="baselineContent">
+                        <!-- Populated by JavaScript -->
+                    </div>
+                </div>
+                <div class="diff-panel">
+                    <div class="diff-panel-header">
+                        <i class="bi bi-file-earmark-code text-warning me-2"></i>
+                        Current Configuration
+                    </div>
+                    <div class="diff-content" id="currentContent">
+                        <!-- Populated by JavaScript -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Unified Diff View -->
+        <div class="tab-pane fade" id="unified" role="tabpanel">
+            <div class="unified-diff" id="unifiedDiff">
+                <!-- Populated by JavaScript -->
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Override fetch to automatically prefix API calls with the firewall scope
+(function() {
+    const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+    if (apiPrefix) {
+        const _originalFetch = window.fetch;
+        window.fetch = function(url, options) {
+            if (typeof url === 'string' && url.startsWith('/api/')) {
+                url = apiPrefix + url;
+            }
+            return _originalFetch.call(this, url, options);
+        };
+    }
+})();
+
+let diffData = null;
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadBaselines();
+    loadDiff();
+});
+
+function loadBaselines() {
+    fetch('/api/baselines')
+        .then(response => response.json())
+        .then(data => {
+            if (data.success && data.baselines) {
+                const baselines = data.baselines;
+                const select1 = document.getElementById('baseline1Select');
+                const select2 = document.getElementById('baseline2Select');
+                
+                let options = '';
+                baselines.forEach((b, i) => {
+                    const label = b.label || 'Unnamed';
+                    const date = b.timestamp ? b.timestamp.substring(0, 19) : '';
+                    options += `<option value="${b.baseline_id}">${label} (${date})</option>`;
+                });
+                
+                select1.innerHTML = options;
+                select2.innerHTML = options;
+                
+                // Default: oldest vs newest
+                if (baselines.length >= 2) {
+                    select1.selectedIndex = 0;
+                    select2.selectedIndex = baselines.length - 1;
+                }
+            }
+        });
+}
+
+function toggleCompareMode() {
+    const mode = document.getElementById('compareMode').value;
+    const baseline1Col = document.getElementById('baseline1Col');
+    const baseline2Col = document.getElementById('baseline2Col');
+    
+    if (mode === 'baselines') {
+        baseline1Col.style.display = 'block';
+        baseline2Col.style.display = 'block';
+    } else {
+        baseline1Col.style.display = 'none';
+        baseline2Col.style.display = 'none';
+    }
+}
+
+function loadDiff() {
+    document.getElementById('loadingOverlay').style.display = 'flex';
+    document.getElementById('errorAlert').classList.add('d-none');
+    document.getElementById('noChangesAlert').classList.add('d-none');
+    document.getElementById('summarySection').classList.add('d-none');
+    
+    const mode = document.getElementById('compareMode').value;
+    let url = '/api/diff';
+    
+    if (mode === 'baselines') {
+        const b1 = document.getElementById('baseline1Select').value;
+        const b2 = document.getElementById('baseline2Select').value;
+        if (!b1 || !b2) {
+            document.getElementById('loadingOverlay').style.display = 'none';
+            showError('Please select two baselines to compare');
+            return;
+        }
+        url = `/api/diff/baselines?baseline1=${b1}&baseline2=${b2}`;
+    }
+    
+    fetch(url)
+        .then(response => response.json())
+        .then(data => {
+            document.getElementById('loadingOverlay').style.display = 'none';
+            
+            if (!data.success) {
+                showError(data.error || 'Failed to load diff');
+                return;
+            }
+            
+            diffData = data;
+            
+            if (!data.has_changes) {
+                document.getElementById('noChangesAlert').classList.remove('d-none');
+                return;
+            }
+            
+            document.getElementById('summarySection').classList.remove('d-none');
+            renderSummary(data);
+            renderSideBySide(data);
+            renderUnifiedDiff(data);
+        })
+        .catch(error => {
+            document.getElementById('loadingOverlay').style.display = 'none';
+            showError(error.message);
+        });
+}
+
+function refreshDiff() {
+    loadDiff();
+}
+
+function showError(message) {
+    document.getElementById('errorMessage').textContent = message;
+    document.getElementById('errorAlert').classList.remove('d-none');
+}
+
+function renderSummary(data) {
+    document.getElementById('addedCount').textContent = data.added_count;
+    document.getElementById('removedCount').textContent = data.removed_count;
+    
+    const categories = [
+        { key: 'firewall_rules', label: 'Firewall Rules', icon: 'bi-shield', color: 'danger' },
+        { key: 'users', label: 'Users', icon: 'bi-person', color: 'warning' },
+        { key: 'interfaces', label: 'Interfaces', icon: 'bi-ethernet', color: 'info' },
+        { key: 'nat', label: 'NAT Rules', icon: 'bi-arrow-left-right', color: 'warning' },
+        { key: 'system', label: 'System Settings', icon: 'bi-gear', color: 'info' },
+        { key: 'other', label: 'Other', icon: 'bi-three-dots', color: 'secondary' }
+    ];
+    
+    let html = '';
+    categories.forEach(cat => {
+        const changes = data.changes_summary[cat.key] || [];
+        if (changes.length > 0) {
+            const added = changes.filter(c => c.type === 'added').length;
+            const removed = changes.filter(c => c.type === 'removed').length;
+            html += `
+                <div class="col-md-4 mb-2">
+                    <div class="d-flex align-items-center">
+                        <i class="bi ${cat.icon} text-${cat.color} me-2"></i>
+                        <span>${cat.label}</span>
+                        <span class="ms-auto">
+                            ${added > 0 ? `<span class="change-badge bg-success">+${added}</span>` : ''}
+                            ${removed > 0 ? `<span class="change-badge bg-danger ms-1">-${removed}</span>` : ''}
+                        </span>
+                    </div>
+                </div>
+            `;
+        }
+    });
+    
+    if (!html) {
+        html = '<div class="col-12 text-muted">Changes detected but not categorized</div>';
+    }
+    
+    document.getElementById('categorySummary').innerHTML = html;
+}
+
+function renderSideBySide(data) {
+    const baselineLines = data.baseline_lines || [];
+    const currentLines = data.current_lines || [];
+    
+    // Create a simple diff mapping
+    const baselineSet = new Set(baselineLines);
+    const currentSet = new Set(currentLines);
+    
+    let baselineHtml = '';
+    let currentHtml = '';
+    
+    // Render baseline with removed lines highlighted
+    baselineLines.forEach((line, i) => {
+        const isRemoved = !currentSet.has(line);
+        const className = isRemoved ? 'diff-line diff-removed' : 'diff-line diff-unchanged';
+        baselineHtml += `<div class="${className}"><span class="diff-line-number">${i + 1}</span>${escapeHtml(line)}</div>`;
+    });
+    
+    // Render current with added lines highlighted
+    currentLines.forEach((line, i) => {
+        const isAdded = !baselineSet.has(line);
+        const className = isAdded ? 'diff-line diff-added' : 'diff-line diff-unchanged';
+        currentHtml += `<div class="${className}"><span class="diff-line-number">${i + 1}</span>${escapeHtml(line)}</div>`;
+    });
+    
+    document.getElementById('baselineContent').innerHTML = baselineHtml;
+    document.getElementById('currentContent').innerHTML = currentHtml;
+    
+    // Sync scrolling
+    const baselinePanel = document.getElementById('baselineContent').parentElement;
+    const currentPanel = document.getElementById('currentContent').parentElement;
+    
+    let syncing = false;
+    baselinePanel.addEventListener('scroll', function() {
+        if (!syncing) {
+            syncing = true;
+            currentPanel.scrollTop = baselinePanel.scrollTop;
+            syncing = false;
+        }
+    });
+    
+    currentPanel.addEventListener('scroll', function() {
+        if (!syncing) {
+            syncing = true;
+            baselinePanel.scrollTop = currentPanel.scrollTop;
+            syncing = false;
+        }
+    });
+}
+
+function renderUnifiedDiff(data) {
+    const unifiedDiff = data.unified_diff || [];
+    
+    let html = '';
+    unifiedDiff.forEach(line => {
+        let className = '';
+        if (line.startsWith('+') && !line.startsWith('+++')) {
+            className = 'unified-line-add';
+        } else if (line.startsWith('-') && !line.startsWith('---')) {
+            className = 'unified-line-remove';
+        } else if (line.startsWith('@@')) {
+            className = 'unified-line-header';
+        }
+        html += `<div class="${className}">${escapeHtml(line)}</div>`;
+    });
+    
+    if (!html) {
+        html = '<div class="text-muted">No unified diff available</div>';
+    }
+    
+    document.getElementById('unifiedDiff').innerHTML = html;
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+</script>
+{% endblock %}

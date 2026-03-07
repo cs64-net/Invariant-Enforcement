@@ -1,0 +1,278 @@
+{% extends "base_central.html" %}
+
+{% block title %}Activity Log - Invariant Enforcement{% endblock %}
+
+{% block extra_css %}
+<style>
+    .task-row { transition: background 0.2s; }
+    .task-row:hover { background: rgba(255,255,255,0.05); }
+    .stat-card { border-radius: 12px; padding: 1rem; text-align: center; background: rgba(255,255,255,0.05); }
+    .stat-card .stat-value { font-size: 2rem; font-weight: 700; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+    <div class="col-12">
+        <h1 class="mb-3"><i class="bi bi-journal-text me-2"></i>Activity Log</h1>
+    </div>
+</div>
+
+<!-- Stat cards -->
+<div class="row mb-3 g-3">
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value text-warning" id="statChangesDetected">0</div><small class="text-muted">Changes Detected</small></div></div>
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value text-info" id="statEnforcement">0</div><small class="text-muted">Enforcement</small></div></div>
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value text-danger" id="statErrors">0</div><small class="text-muted">Errors</small></div></div>
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-value text-primary" id="statBaselineUpdates">0</div><small class="text-muted">Baseline Updates</small></div></div>
+</div>
+
+<!-- Filter bar -->
+<div class="row mb-3">
+    <div class="col-md-3">
+        <select class="form-select form-select-sm" id="activityFilterFirewall">
+            <option value="">All Firewalls</option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select class="form-select form-select-sm" id="activityFilterEventType">
+            <option value="">All Types</option>
+            <option value="change_detected">change_detected</option>
+            <option value="enforcement">enforcement</option>
+            <option value="error">error</option>
+            <option value="baseline_update">baseline_update</option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select class="form-select form-select-sm" id="activityFilterSeverity">
+            <option value="">All Severities</option>
+            <option value="info">info</option>
+            <option value="warning">warning</option>
+            <option value="critical">critical</option>
+        </select>
+    </div>
+    <div class="col-md-3">
+        <input type="text" class="form-control form-control-sm" id="activityFilterSearch" placeholder="Search...">
+    </div>
+    <div class="col-md-2 text-end">
+        <span class="text-muted small"><i class="bi bi-arrow-repeat me-1"></i>Auto-refresh: 3s</span>
+    </div>
+</div>
+
+<!-- Per-page selector -->
+<div class="row mb-2">
+    <div class="col-md-3">
+        <select class="form-select form-select-sm" id="activityPerPage">
+            <option value="25">25 per page</option>
+            <option value="50" selected>50 per page</option>
+            <option value="100">100 per page</option>
+            <option value="200">200 per page</option>
+        </select>
+    </div>
+    <div class="col-md-9 text-end">
+        <small class="text-muted" id="activityPaginationInfo"></small>
+    </div>
+</div>
+
+<!-- Log table -->
+<div class="table-responsive">
+    <table class="table table-dark table-sm table-hover">
+        <thead>
+            <tr>
+                <th>Event Type</th>
+                <th>Firewall</th>
+                <th>Severity</th>
+                <th>Timestamp</th>
+                <th>Summary</th>
+            </tr>
+        </thead>
+        <tbody id="activityLogTableBody">
+            <tr><td colspan="5" class="text-center text-muted py-4"><i class="bi bi-journal-text me-2"></i>No activity log entries found.</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- Pagination -->
+<nav id="activityPagination" class="d-flex justify-content-center"></nav>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let _activityRefreshTimer = null;
+let _activityPage = 1;
+let _fwNames = {};
+
+function loadFwNames() {
+    return fetch('/api/firewalls/names').then(r => r.json()).then(data => { _fwNames = data; }).catch(() => {});
+}
+
+function formatTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+const EVENT_TYPE_RENDER = {
+    change_detected: { icon: 'bi-exclamation-triangle', color: 'warning', label: 'Drift Detected' },
+    no_changes:      { icon: 'bi-check-circle',        color: 'success', label: 'No Changes' },
+    enforcement:     { icon: 'bi-shield-check',         color: 'info',    label: 'Enforcement' },
+    error:           { icon: 'bi-x-circle',             color: 'danger',  label: 'Error' },
+    baseline_update: { icon: 'bi-camera',               color: 'primary', label: 'Baseline Update' },
+};
+const SEVERITY_BADGE = { info: 'bg-info', warning: 'bg-warning text-dark', critical: 'bg-danger' };
+
+function getEventTypeRender(entry) {
+    if (entry.event_type === 'change_detected') {
+        const details = entry.details || {};
+        const hasDrift = details.has_drift === true || details.drift === true || details.changes_detected === true;
+        if (!hasDrift) return EVENT_TYPE_RENDER.no_changes;
+    }
+    return EVENT_TYPE_RENDER[entry.event_type] || { icon: 'bi-question-circle', color: 'secondary', label: entry.event_type };
+}
+
+function renderEventTypeBadge(entry) {
+    const r = getEventTypeRender(entry);
+    return '<span class="badge bg-' + r.color + '"><i class="bi ' + r.icon + ' me-1"></i>' + r.label + '</span>';
+}
+
+function renderSeverityBadge(severity) {
+    const cls = SEVERITY_BADGE[severity] || 'bg-secondary';
+    return '<span class="badge ' + cls + '">' + severity + '</span>';
+}
+
+function summarizeDetails(entry) {
+    const d = entry.details;
+    if (!d) return '—';
+    if (typeof d === 'string') return d.substring(0, 120);
+
+    if (entry.event_type === 'change_detected') {
+        const changes = d.changes || {};
+        const hasChanges = changes.has_changes || d.has_changes;
+        if (!hasChanges) return '<span class="text-muted">Configuration matches baseline</span>';
+        const parts = [];
+        const rules = (changes.rules_changed || []).length;
+        const nat = (changes.nat_rules_changed || []).length;
+        const ifaces = (changes.interfaces_changed || []).length;
+        const users = (changes.users_changed || []).length;
+        const sys = (changes.system_settings_changed || []).length;
+        if (rules) parts.push('<span class="text-danger">' + rules + ' rule' + (rules > 1 ? 's' : '') + '</span>');
+        if (nat) parts.push('<span class="text-warning">' + nat + ' NAT rule' + (nat > 1 ? 's' : '') + '</span>');
+        if (ifaces) parts.push('<span class="text-info">' + ifaces + ' interface' + (ifaces > 1 ? 's' : '') + '</span>');
+        if (users) parts.push('<span class="text-warning">' + users + ' user' + (users > 1 ? 's' : '') + '</span>');
+        if (sys) parts.push('<span class="text-info">' + sys + ' system setting' + (sys > 1 ? 's' : '') + '</span>');
+        const diffLink = entry.firewall_id ? ' <a href="/fw/' + encodeURIComponent(entry.firewall_id) + '/diff-viewer" target="_blank" class="ms-2 text-info small" title="Open Diff Viewer"><i class="bi bi-file-diff"></i> View Diff</a>' : '';
+        if (parts.length) return parts.join(', ') + ' changed' + diffLink;
+        return '<span class="text-warning">Configuration drift detected</span>' + diffLink;
+    }
+
+    if (entry.event_type === 'enforcement') {
+        const ok = d.success;
+        const comps = (d.components_reverted || []);
+        if (ok && comps.length) return '<span class="text-success">Reverted ' + comps.join(', ') + '</span>';
+        if (ok) return '<span class="text-success">Enforcement applied successfully</span>';
+        return '<span class="text-danger">Enforcement failed' + (d.error ? ': ' + d.error.substring(0, 80) : '') + '</span>';
+    }
+
+    if (entry.event_type === 'error') {
+        const msg = d.error_message || d.message || d.error || '';
+        const ctx = d.context || '';
+        if (ctx && msg) return '<span class="text-danger">' + ctx + '</span> — ' + msg.substring(0, 80);
+        return '<span class="text-danger">' + (msg || 'Unknown error').substring(0, 120) + '</span>';
+    }
+
+    if (entry.event_type === 'baseline_update') {
+        const label = d.label || 'unnamed';
+        const id = d.baseline_id ? ' <code class="text-muted small">' + d.baseline_id.substring(0, 12) + '…</code>' : '';
+        return 'Captured baseline <strong>' + label + '</strong>' + id;
+    }
+
+    if (d.message) return d.message.substring(0, 120);
+    if (d.summary) return d.summary.substring(0, 120);
+    const s = JSON.stringify(d);
+    return s.length > 120 ? s.substring(0, 117) + '…' : s;
+}
+
+function populateActivityFirewallList() {
+    const sel = document.getElementById('activityFilterFirewall');
+    const ready = Object.keys(_fwNames).length > 0 ? Promise.resolve() : loadFwNames();
+    ready.then(() => {
+        const currentId = sel.value;
+        sel.innerHTML = '<option value="">All Firewalls</option>';
+        Object.entries(_fwNames).forEach(([id, name]) => {
+            const opt = document.createElement('option');
+            opt.value = id; opt.textContent = name;
+            if (id === currentId) opt.selected = true;
+            sel.appendChild(opt);
+        });
+    });
+}
+
+function refreshActivityLogs() {
+    const firewallId = document.getElementById('activityFilterFirewall').value;
+    const eventType = document.getElementById('activityFilterEventType').value;
+    const severity = document.getElementById('activityFilterSeverity').value;
+    const search = document.getElementById('activityFilterSearch').value.trim();
+    const perPage = parseInt(document.getElementById('activityPerPage').value) || 50;
+
+    let url = '/api/activity-logs?page=' + _activityPage + '&per_page=' + perPage + '&';
+    if (firewallId) url += 'firewall_id=' + encodeURIComponent(firewallId) + '&';
+    if (eventType) url += 'event_type=' + encodeURIComponent(eventType) + '&';
+    if (severity) url += 'severity=' + encodeURIComponent(severity) + '&';
+    if (search) url += 'search=' + encodeURIComponent(search) + '&';
+
+    fetch(url, { credentials: 'same-origin' }).then(r => r.json()).then(data => {
+        const total = data.total || 0, pages = data.pages || 0, page = data.page || 1, count = data.count || 0;
+        document.getElementById('activityPaginationInfo').textContent = total > 0 ? 'Showing ' + count + ' of ' + total + ' entries (page ' + page + '/' + pages + ')' : 'No entries';
+        renderActivityPagination(page, pages);
+
+        const tbody = document.getElementById('activityLogTableBody');
+        const entries = data.entries || [];
+        if (entries.length === 0) { tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4"><i class="bi bi-journal-text me-2"></i>No activity log entries found.</td></tr>'; return; }
+
+        tbody.innerHTML = entries.map(e => {
+            return '<tr class="task-row"><td>' + renderEventTypeBadge(e) + '</td>'
+                + '<td>' + (e.firewall_id ? '<a href="/fw/' + encodeURIComponent(e.firewall_id) + '/" class="text-info text-decoration-none">' + (e.firewall_name || e.firewall_id) + '</a>' : '—') + '</td>'
+                + '<td>' + renderSeverityBadge(e.severity || 'info') + '</td>'
+                + '<td>' + formatTime(e.timestamp) + '</td>'
+                + '<td>' + summarizeDetails(e) + '</td></tr>';
+        }).join('');
+    }).catch(err => console.error('Activity log refresh error:', err));
+}
+
+function refreshActivityStats() {
+    fetch('/api/activity-logs/stats', { credentials: 'same-origin' }).then(r => r.json()).then(stats => {
+        document.getElementById('statChangesDetected').textContent = stats.change_detected || 0;
+        document.getElementById('statEnforcement').textContent = stats.enforcement || 0;
+        document.getElementById('statErrors').textContent = stats.error || 0;
+        document.getElementById('statBaselineUpdates').textContent = stats.baseline_update || 0;
+    }).catch(err => console.error('Activity stats refresh error:', err));
+}
+
+function renderActivityPagination(current, total) {
+    const nav = document.getElementById('activityPagination');
+    if (total <= 1) { nav.innerHTML = ''; return; }
+    let html = '<ul class="pagination pagination-sm">';
+    html += '<li class="page-item ' + (current <= 1 ? 'disabled' : '') + '"><a class="page-link" href="#" onclick="goToActivityPage(' + (current - 1) + ');return false;">&laquo;</a></li>';
+    let start = Math.max(1, current - 3), end = Math.min(total, start + 6);
+    if (end - start < 6) start = Math.max(1, end - 6);
+    for (let i = start; i <= end; i++) html += '<li class="page-item ' + (i === current ? 'active' : '') + '"><a class="page-link" href="#" onclick="goToActivityPage(' + i + ');return false;">' + i + '</a></li>';
+    html += '<li class="page-item ' + (current >= total ? 'disabled' : '') + '"><a class="page-link" href="#" onclick="goToActivityPage(' + (current + 1) + ');return false;">&raquo;</a></li></ul>';
+    nav.innerHTML = html;
+}
+
+function goToActivityPage(p) { _activityPage = Math.max(1, p); refreshActivityLogs(); }
+
+// Initial load
+populateActivityFirewallList();
+refreshActivityLogs();
+refreshActivityStats();
+_activityRefreshTimer = setInterval(function() { refreshActivityLogs(); refreshActivityStats(); }, 3000);
+
+// Filter/page-size change triggers refresh
+document.getElementById('activityFilterEventType').addEventListener('change', function() { _activityPage = 1; refreshActivityLogs(); });
+document.getElementById('activityFilterSeverity').addEventListener('change', function() { _activityPage = 1; refreshActivityLogs(); });
+document.getElementById('activityPerPage').addEventListener('change', function() { _activityPage = 1; refreshActivityLogs(); });
+document.getElementById('activityFilterFirewall').addEventListener('change', function() { _activityPage = 1; refreshActivityLogs(); });
+document.getElementById('activityFilterSearch').addEventListener('input', function() { _activityPage = 1; refreshActivityLogs(); });
+</script>
+{% endblock %}

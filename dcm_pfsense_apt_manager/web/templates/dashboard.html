@@ -1,0 +1,2626 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<!-- Monitoring start overlay -->
+<div id="monitoringOverlay" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,0.7); align-items:center; justify-content:center; flex-direction:column;">
+    <div class="spinner-border text-success" role="status" style="width:4rem; height:4rem;">
+        <span class="visually-hidden">Starting monitoring...</span>
+    </div>
+    <div class="text-light mt-3 fs-5">Starting monitoring<span class="dot-anim">...</span></div>
+    <style>
+        .dot-anim { animation: dots 1.4s steps(4, end) infinite; display: inline-block; width: 1.5em; text-align: left; }
+        @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+    </style>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <h1 class="mb-4">
+            <i class="bi bi-speedometer2 me-2"></i>
+            Dashboard
+        </h1>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Status Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <i class="bi bi-activity display-4 text-primary mb-3"></i>
+                <h5 class="card-title">Monitoring Status</h5>
+                {% if status and status.running %}
+                    <span class="status-badge status-running">
+                        <i class="bi bi-check-circle me-1"></i> RUNNING
+                    </span>
+                {% else %}
+                    <span class="status-badge status-stopped">
+                        <i class="bi bi-x-circle me-1"></i> STOPPED
+                    </span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Enforcement Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <i class="bi bi-shield-check display-4 {% if settings and settings.enforcement_enabled %}text-warning{% else %}text-secondary{% endif %} mb-3"></i>
+                <h5 class="card-title">Enforcement Mode</h5>
+                {% if settings and settings.enforcement_enabled %}
+                    <span class="badge bg-warning text-dark fs-6">
+                        <i class="bi bi-exclamation-triangle me-1"></i> ENABLED
+                    </span>
+                    <div class="mt-2">
+                        <span class="badge bg-dark">{{ settings.enforcement_frequency_seconds }}s</span>
+                        <span class="badge bg-info">{{ settings.enforcement_method|upper }}</span>
+                    </div>
+                {% else %}
+                    <span class="badge bg-secondary fs-6">DISABLED</span>
+                    {% if settings %}
+                    <div class="mt-2">
+                        <span class="badge bg-secondary">{{ settings.enforcement_method|upper }}</span>
+                    </div>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Baseline Status Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center" id="baselineStatusCard">
+                {% if recent_logs %}
+                    {% set last_scan = recent_logs | selectattr('event_type', 'equalto', 'change_detected') | list | last %}
+                    {% if last_scan and last_scan.details.has_changes == false %}
+                        <i class="bi bi-check-circle display-4 text-success mb-3"></i>
+                        <h5 class="card-title">Baseline Status</h5>
+                        <span class="badge bg-success fs-6">
+                            <i class="bi bi-check-circle me-1"></i> MATCHES
+                        </span>
+                    {% elif last_scan and last_scan.details.has_changes == true %}
+                        <i class="bi bi-exclamation-triangle display-4 text-warning mb-3"></i>
+                        <h5 class="card-title">Baseline Status</h5>
+                        <span class="badge bg-warning text-dark fs-6">
+                            <i class="bi bi-exclamation-triangle me-1"></i> DRIFT DETECTED
+                        </span>
+                        <p class="mt-2 mb-0">
+                            <a href="{{ ("/fw/" + firewall_id + "/diff-viewer") if firewall_id else "/diff-viewer" }}" class="btn btn-sm btn-outline-warning">
+                                <i class="bi bi-file-diff me-1"></i>View Changes
+                            </a>
+                        </p>
+                    {% else %}
+                        <i class="bi bi-question-circle display-4 text-secondary mb-3"></i>
+                        <h5 class="card-title">Baseline Status</h5>
+                        <span class="badge bg-secondary fs-6">UNKNOWN</span>
+                    {% endif %}
+                {% else %}
+                    <i class="bi bi-question-circle display-4 text-secondary mb-3"></i>
+                    <h5 class="card-title">Baseline Status</h5>
+                    <span class="badge bg-secondary fs-6">NO SCANS</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Scan Frequency Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <i class="bi bi-clock-history display-4 text-info mb-3"></i>
+                <h5 class="card-title">Scan Frequency</h5>
+                <p class="display-6 mb-0">
+                    {% if settings %}{{ settings.scan_frequency_seconds }}s{% else %}N/A{% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Last Scan Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center">
+                <i class="bi bi-calendar-check display-4 text-success mb-3"></i>
+                <h5 class="card-title">Last Scan</h5>
+                <p class="mb-0" id="lastScanTime">
+                    {% if status and status.last_scan_time %}
+                        {{ status.last_scan_time[:19] }}
+                    {% else %}
+                        Never
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- HTTP Connectivity Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center" id="httpStatusCard">
+                <i class="bi bi-globe display-4 text-secondary mb-3" id="httpStatusIcon"></i>
+                <h5 class="card-title">HTTP Status</h5>
+                <span class="badge bg-secondary fs-6" id="httpStatusBadge">
+                    <i class="bi bi-hourglass-split me-1"></i> Checking...
+                </span>
+                <div class="mt-1"><small class="text-muted" id="httpStatusAge"></small></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- SSH Connectivity Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center" id="sshStatusCard">
+                <i class="bi bi-terminal display-4 text-secondary mb-3" id="sshStatusIcon"></i>
+                <h5 class="card-title">SSH Status</h5>
+                <span class="badge bg-secondary fs-6" id="sshStatusBadge">
+                    <i class="bi bi-hourglass-split me-1"></i> Checking...
+                </span>
+                <div class="mt-1"><small class="text-muted" id="sshStatusAge"></small></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Packet Filter (pfctl) Card -->
+    <div class="col-md-6 col-lg-3">
+        <div class="card h-100">
+            <div class="card-body text-center" id="pfctlStatusCard">
+                <i class="bi bi-funnel display-4 text-secondary mb-3" id="pfctlStatusIcon"></i>
+                <h5 class="card-title">Packet Filter</h5>
+                <span class="badge bg-secondary fs-6" id="pfctlStatusBadge">
+                    <i class="bi bi-hourglass-split me-1"></i> Checking...
+                </span>
+                <div class="mt-2" id="pfctlToggleContainer" style="display: none;">
+                    <button class="btn btn-sm btn-outline-light" id="pfctlToggleBtn" onclick="togglePfctl()"
+                            data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
+                            title="⚠️ Disabling will turn off the firewall — all packets will be forwarded without filtering">
+                        <i class="bi bi-toggle-on me-1"></i> Toggle
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-lightning-charge me-2"></i>
+                Quick Actions
+            </div>
+            <div class="card-body">
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-primary" onclick="triggerScan()">
+                        <i class="bi bi-search me-1"></i> Scan Now
+                    </button>
+                    <button class="btn btn-warning" onclick="triggerEnforcement()">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i> Revert to Baseline
+                    </button>
+                    {% if settings and settings.enforcement_enabled %}
+                        <button class="btn btn-outline-danger" onclick="toggleEnforcementMode(false)">
+                            <i class="bi bi-shield-x me-1"></i> Disable Enforcement
+                        </button>
+                    {% else %}
+                        <button class="btn btn-success" onclick="confirmEnableEnforcement()">
+                            <i class="bi bi-shield-check me-1"></i> Enable Enforcement
+                        </button>
+                    {% endif %}
+                    {% if status and status.running %}
+                        <button class="btn btn-danger" onclick="stopMonitoring()">
+                            <i class="bi bi-stop-circle me-1"></i> Stop Monitoring
+                        </button>
+                    {% else %}
+                        <button class="btn btn-outline-success" onclick="startMonitoring()">
+                            <i class="bi bi-play-circle me-1"></i> Start Monitoring
+                        </button>
+                    {% endif %}
+                    <a href="{{ ("/fw/" + firewall_id + "/baseline") if firewall_id else "/baseline" }}" class="btn btn-info">
+                        <i class="bi bi-camera me-1"></i> Capture Baseline
+                    </a>
+                    <button class="btn btn-secondary" onclick="reconnectAgent()">
+                        <i class="bi bi-plug me-1"></i> Reconnect Agent
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<!-- System Information -->
+<div class="row mt-4">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>
+                    <i class="bi bi-info-circle me-2"></i>
+                    System Information
+                </span>
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#systemDetails">
+                    <i class="bi bi-chevron-down me-1"></i>Details
+                </button>
+            </div>
+            <div class="card-body">
+                <table class="table table-dark table-sm mb-0">
+                    <tr>
+                        <th width="40%">PFSense Host:</th>
+                        <td>{% if settings %}{{ settings.pfsense_host }}{% else %}Not configured{% endif %}</td>
+                    </tr>
+                    <tr>
+                        <th>Baseline ID:</th>
+                        <td>{% if settings %}{{ settings.baseline_id[:16] }}...{% else %}N/A{% endif %}</td>
+                    </tr>
+                    <tr>
+                        <th>Failure Count:</th>
+                        <td>
+                            {% if status %}
+                                <span class="badge {% if status.failure_count > 0 %}bg-danger{% else %}bg-success{% endif %}">
+                                    {{ status.failure_count }}
+                                </span>
+                            {% else %}N/A{% endif %}
+                        </td>
+                    </tr>
+                </table>
+                <div class="collapse mt-3" id="systemDetails">
+                    <hr>
+                    <table class="table table-dark table-sm mb-0">
+                        <tr>
+                            <th width="40%">Scan Frequency:</th>
+                            <td>{% if settings %}{{ settings.scan_frequency_seconds }}s{% else %}N/A{% endif %}</td>
+                        </tr>
+                        <tr>
+                            <th>Enforcement Frequency:</th>
+                            <td>{% if settings %}{{ settings.enforcement_frequency_seconds }}s{% else %}N/A{% endif %}</td>
+                        </tr>
+                        <tr>
+                            <th>Enforcement Method:</th>
+                            <td>{% if settings %}{{ settings.enforcement_method|upper }}{% else %}N/A{% endif %}</td>
+                        </tr>
+                        <tr>
+                            <th>Syslog:</th>
+                            <td>
+                                {% if settings and settings.syslog_enabled %}
+                                    <span class="badge bg-success">{{ settings.syslog_host }}:{{ settings.syslog_port }}</span>
+                                {% else %}
+                                    <span class="badge bg-secondary">Disabled</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Activity -->
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>
+                    <i class="bi bi-clock-history me-2"></i>
+                    Recent Activity
+                </span>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshActivity()" id="refreshBtn">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                </button>
+            </div>
+            <div class="card-body" id="recentActivityContent">
+                {% if recent_logs %}
+                    <div class="accordion accordion-flush" id="activityAccordion">
+                        {% for log in recent_logs[-5:]|reverse %}
+                            <div class="accordion-item bg-transparent border-secondary">
+                                <h2 class="accordion-header">
+                                    <button class="accordion-button collapsed bg-transparent text-white py-2" type="button" data-bs-toggle="collapse" data-bs-target="#activity{{ loop.index }}">
+                                        <div class="d-flex w-100 justify-content-between align-items-center me-3">
+                                            <span>
+                                                {% if log.event_type == 'change_detected' %}
+                                                    {% if log.details.has_changes %}
+                                                        <i class="bi bi-exclamation-triangle text-warning me-2"></i>
+                                                        <span class="badge bg-warning text-dark me-2">DRIFT</span>
+                                                        Config Drift Detected
+                                                    {% else %}
+                                                        <i class="bi bi-check-circle text-success me-2"></i>
+                                                        <span class="badge bg-success me-2">OK</span>
+                                                        No Changes
+                                                    {% endif %}
+                                                {% elif log.event_type == 'enforcement' %}
+                                                    <i class="bi bi-shield-check text-info me-2"></i>
+                                                    <span class="badge bg-info me-2">ENFORCE</span>
+                                                    Baseline Enforced
+                                                {% elif log.event_type == 'error' %}
+                                                    <i class="bi bi-x-circle text-danger me-2"></i>
+                                                    <span class="badge bg-danger me-2">ERROR</span>
+                                                    Error
+                                                {% elif log.event_type == 'baseline_update' %}
+                                                    <i class="bi bi-camera text-primary me-2"></i>
+                                                    <span class="badge bg-primary me-2">BASELINE</span>
+                                                    Baseline Captured
+                                                {% else %}
+                                                    <i class="bi bi-info-circle text-secondary me-2"></i>
+                                                    <span class="badge bg-secondary me-2">{{ log.event_type|upper }}</span>
+                                                    {{ log.event_type.replace('_', ' ').title() }}
+                                                {% endif %}
+                                            </span>
+                                            <small class="text-muted">{{ log.timestamp.strftime('%H:%M:%S') }}</small>
+                                        </div>
+                                    </button>
+                                </h2>
+                                <div id="activity{{ loop.index }}" class="accordion-collapse collapse" data-bs-parent="#activityAccordion">
+                                    <div class="accordion-body small">
+                                        <table class="table table-dark table-sm mb-0">
+                                            <tr><th width="30%">Time:</th><td>{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td></tr>
+                                            <tr><th>Type:</th><td>{{ log.event_type }}</td></tr>
+                                            <tr><th>Severity:</th><td><span class="badge bg-{{ 'danger' if log.severity == 'error' else 'warning' if log.severity == 'warning' else 'info' }}">{{ log.severity|upper }}</span></td></tr>
+                                            {% if log.details %}
+                                                {% if log.details.has_changes is defined %}
+                                                    <tr><th>Changes:</th><td>{{ 'Yes' if log.details.has_changes else 'No' }}</td></tr>
+                                                {% endif %}
+                                                {% if log.details.baseline_id %}
+                                                    <tr><th>Baseline:</th><td><code>{{ log.details.baseline_id[:16] }}...</code></td></tr>
+                                                {% endif %}
+                                                {% if log.details.label %}
+                                                    <tr><th>Label:</th><td>{{ log.details.label }}</td></tr>
+                                                {% endif %}
+                                            {% endif %}
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="text-muted text-center">No recent activity</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Active Sessions Monitor Widget -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card" id="sessionMonitorCard">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>
+                    <i class="bi bi-person-badge me-2"></i>
+                    Active Sessions
+                </span>
+                <a href="{{ ("/fw/" + firewall_id + "/settings#session") if firewall_id else "/settings#session" }}" class="btn btn-sm btn-outline-info">
+                    <i class="bi bi-gear me-1"></i> Configure
+                </a>
+            </div>
+            <div class="card-body" id="dash_session_content">
+                <div class="text-center py-4">
+                    <i class="bi bi-info-circle display-4 text-info mb-3"></i>
+                    <h5 class="text-muted">Session Monitoring</h5>
+                    <p class="text-muted small mb-3">
+                        Configure session monitoring in <strong>Settings → Session Monitoring</strong>
+                    </p>
+                    <p class="text-muted small">
+                        <i class="bi bi-terminal me-1"></i> SSH Sessions<br>
+                        <i class="bi bi-globe me-1"></i> Web GUI Sessions
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Enforcement Modal -->
+<div class="modal fade" id="enforcementModal" tabindex="-1" aria-labelledby="enforcementModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title" id="enforcementModalLabel">
+                    <i class="bi bi-arrow-counterclockwise me-2"></i>
+                    Revert to Baseline
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="enforcementConfirm">
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle me-2"></i>
+                        <strong>Warning:</strong> This will revert the firewall configuration to the selected baseline.
+                    </div>
+                    <div class="mb-3">
+                        <label for="baselineSelect" class="form-label fw-bold">Select Baseline</label>
+                        <select class="form-select" id="baselineSelect">
+                            <option value="">Loading baselines...</option>
+                        </select>
+                        <small class="text-muted">Choose which baseline to restore. Defaults to the latest baseline.</small>
+                    </div>
+                    <p>Are you sure you want to enforce the selected baseline configuration?</p>
+                </div>
+                <div id="enforcementProgress" style="display: none;">
+                    <div class="text-center mb-3">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="mt-2">Enforcing baseline configuration...</p>
+                    </div>
+                </div>
+                <div id="enforcementResult" style="display: none;">
+                    <div id="enforcementResultIcon" class="text-center mb-3"></div>
+                    <div id="enforcementConsole" class="bg-black text-success p-3 rounded font-monospace" style="max-height: 400px; overflow-y: auto; font-size: 0.85rem;">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="enforcementCancelBtn">
+                    <i class="bi bi-x-circle me-1"></i> Cancel
+                </button>
+                <button type="button" class="btn btn-warning" id="enforcementConfirmBtn" onclick="executeEnforcement()">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i> Revert to Baseline
+                </button>
+                <button type="button" class="btn btn-primary" id="enforcementCloseBtn" style="display: none;" data-bs-dismiss="modal">
+                    <i class="bi bi-check-circle me-1"></i> Close
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Scan Result Modal -->
+<div class="modal fade" id="scanModal" tabindex="-1" aria-labelledby="scanModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title" id="scanModalLabel">
+                    <i class="bi bi-search me-2"></i>
+                    Scan Result
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="scanProgress" class="text-center">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-2">Scanning configuration...</p>
+                </div>
+                <div id="scanResult" style="display: none;">
+                    <div id="scanResultIcon" class="text-center mb-3"></div>
+                    <div id="scanResultMessage"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">
+                    <i class="bi bi-check-circle me-1"></i> Close
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reconnect Modal -->
+<div class="modal fade" id="reconnectModal" tabindex="-1" aria-labelledby="reconnectModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title" id="reconnectModalLabel">
+                    <i class="bi bi-plug me-2"></i>
+                    Reconnect Agent
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="reconnectConfirm">
+                    <p>This will create a fresh connection to PFSense.</p>
+                    <p class="text-muted small">Use this if you're experiencing authentication errors or stale sessions.</p>
+                </div>
+                <div id="reconnectProgress" style="display: none;" class="text-center">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-2">Reconnecting to PFSense...</p>
+                </div>
+                <div id="reconnectResult" style="display: none;">
+                    <div id="reconnectResultIcon" class="text-center mb-3"></div>
+                    <div id="reconnectResultMessage"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="reconnectCancelBtn">
+                    <i class="bi bi-x-circle me-1"></i> Cancel
+                </button>
+                <button type="button" class="btn btn-primary" id="reconnectConfirmBtn" onclick="executeReconnect()">
+                    <i class="bi bi-plug me-1"></i> Reconnect
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Enable Enforcement Modal -->
+<div class="modal fade" id="enableEnforcementModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-shield-check me-2"></i>
+                    Enable Enforcement Mode
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning">
+                    <i class="bi bi-exclamation-triangle me-2"></i>
+                    <strong>Warning:</strong> Enforcement mode will automatically revert any configuration changes to the baseline.
+                </div>
+                <p>Are you sure you want to enable enforcement mode?</p>
+                <p class="text-muted small">Any unauthorized changes to the firewall configuration will be automatically reverted.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" onclick="toggleEnforcementMode(true)">
+                    <i class="bi bi-shield-check me-1"></i> Enable Enforcement
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- New Session Alert Modal (Task 8.1) -->
+<div class="modal fade" id="newSessionModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark border-danger">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                    New Session Detected!
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-danger mb-3">
+                    <strong>Type:</strong> <span id="newSessionType"></span><br>
+                    <strong>IP:</strong> <span id="newSessionIP"></span><br>
+                    <strong>User:</strong> <span id="newSessionUser"></span><br>
+                    <strong>Time:</strong> <span id="newSessionTime"></span>
+                </div>
+                <p>What would you like to do?</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    <i class="bi bi-x me-1"></i>Dismiss
+                </button>
+                <button type="button" class="btn btn-success" onclick="addNewSessionToKnown()">
+                    <i class="bi bi-check-circle me-1"></i>Add to Known IPs
+                </button>
+                <button type="button" class="btn btn-danger" onclick="blockNewSession()">
+                    <i class="bi bi-slash-circle me-1"></i>Block IP
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Operation Result Modal (Task 8.2) -->
+<div class="modal fade" id="operationResultModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header" id="operationResultHeader">
+                <h5 class="modal-title" id="operationResultTitle">
+                    <i class="bi bi-info-circle me-2"></i>
+                    Operation Result
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="operationResultIcon" class="text-center mb-3"></div>
+                <div id="operationResultMessage" class="mb-3"></div>
+                <div id="operationResultOutput" class="bg-black text-success p-3 rounded font-monospace" style="max-height: 300px; overflow-y: auto; font-size: 0.85rem; display: none;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">
+                    <i class="bi bi-check-circle me-1"></i>Close
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Block Confirmation Modal (Task 8.3) -->
+<div class="modal fade" id="blockConfirmModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark border-warning">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title">
+                    <i class="bi bi-shield-exclamation me-2"></i>
+                    Confirm Block IP
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Are you sure you want to block this IP address?</p>
+                <div class="alert alert-secondary mb-3">
+                    <strong>IP Address:</strong> <span id="blockConfirmIP"></span><br>
+                    <strong>Session Type:</strong> <span id="blockConfirmType"></span>
+                </div>
+                <div id="blockConfirmScope" class="alert alert-info">
+                    <i class="bi bi-info-circle me-2"></i>
+                    <span id="blockConfirmScopeText">This will block the IP on specific ports only.</span>
+                </div>
+                <p class="text-muted small mb-0">
+                    <i class="bi bi-exclamation-triangle me-1"></i>
+                    Blocked IPs will be added to the pfctl blocklist if enforcement is enabled.
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    <i class="bi bi-x me-1"></i>Cancel
+                </button>
+                <button type="button" class="btn btn-danger" onclick="executeBlockIP()">
+                    <i class="bi bi-slash-circle me-1"></i>Block IP
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Drift Notification Modal (Task 23.1) -->
+<div class="modal fade" id="driftNotificationModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark border-warning">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                    Firewall Baseline Does Not Match
+                </h5>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning mb-3">
+                    <i class="bi bi-exclamation-triangle me-2"></i>
+                    <strong>Configuration Drift Detected</strong>
+                </div>
+                <p>The firewall configuration has drifted from the baseline.</p>
+                <div id="driftAutoBaselineNote" class="alert alert-info mb-3" style="display: none;">
+                    <i class="bi bi-info-circle me-2"></i>
+                    <strong>Auto-Baseline Enabled:</strong> This will be resolved shortly when the baseline is automatically updated.
+                </div>
+                <p class="text-muted small mb-0">
+                    <i class="bi bi-file-diff me-1"></i>
+                    <a href="{{ ("/fw/" + firewall_id + "/diff-viewer") if firewall_id else "/diff-viewer" }}" class="text-muted">View detailed changes</a>
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="dismissDriftNotification()">
+                    <i class="bi bi-x me-1"></i>Dismiss
+                </button>
+                <button type="button" class="btn btn-warning text-dark" onclick="dismissDriftNotificationFor5Min()">
+                    <i class="bi bi-clock me-1"></i>Don't remind me for 5 minutes
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Use API_PREFIX from base template for firewall-scoped API calls
+    const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+    
+    // Override fetch to automatically prefix API calls with the firewall scope
+    const _originalFetch = window.fetch;
+    window.fetch = function(url, options) {
+        if (typeof url === 'string' && url.startsWith('/api/') && apiPrefix) {
+            url = apiPrefix + url;
+        }
+        return _originalFetch.call(this, url, options);
+    };
+    
+    let lastLogCount = {{ recent_logs|length if recent_logs else 0 }};
+    let lastChangeDetected = false;
+    let sessionHistoryPage = 0;
+    const SESSIONS_PER_PAGE = 10;
+    
+    function refreshActivity() {
+        const btn = document.getElementById('refreshBtn');
+        const icon = btn.querySelector('i');
+        
+        // Animate button
+        icon.classList.add('fa-spin');
+        btn.disabled = true;
+        
+        fetch('/api/recent-activity')
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (!data.success) {
+                    console.warn('API returned success: false', data);
+                    showToast('Failed to refresh activity', 'warning');
+                    return;
+                }
+                
+                // Update recent activity
+                if (data.html) {
+                    document.getElementById('recentActivityContent').innerHTML = data.html;
+                } else {
+                    console.warn('No HTML in response');
+                }
+                
+                // Update baseline status card
+                const baselineCard = document.getElementById('baselineStatusCard');
+                if (baselineCard) {
+                    if (data.baseline_status === 'matches') {
+                        baselineCard.innerHTML = `
+                            <i class="bi bi-check-circle display-4 text-success mb-3"></i>
+                            <h5 class="card-title">Baseline Status</h5>
+                            <span class="badge bg-success fs-6">
+                                <i class="bi bi-check-circle me-1"></i> MATCHES
+                            </span>
+                        `;
+                    } else if (data.baseline_status === 'drift') {
+                        baselineCard.innerHTML = `
+                            <i class="bi bi-exclamation-triangle display-4 text-warning mb-3"></i>
+                            <h5 class="card-title">Baseline Status</h5>
+                            <span class="badge bg-warning text-dark fs-6">
+                                <i class="bi bi-exclamation-triangle me-1"></i> DRIFT DETECTED
+                            </span>
+                            <p class="mt-2 mb-0">
+                                <a href="{{ ("/fw/" + firewall_id + "/diff-viewer") if firewall_id else "/diff-viewer" }}" class="btn btn-sm btn-outline-warning">
+                                    <i class="bi bi-file-diff me-1"></i>View Changes
+                                </a>
+                            </p>
+                        `;
+                    } else {
+                        baselineCard.innerHTML = `
+                            <i class="bi bi-question-circle display-4 text-secondary mb-3"></i>
+                            <h5 class="card-title">Baseline Status</h5>
+                            <span class="badge bg-secondary fs-6">UNKNOWN</span>
+                        `;
+                    }
+                }
+                
+                // Update last scan time
+                const lastScanElement = document.getElementById('lastScanTime');
+                if (lastScanElement && data.last_scan_time) {
+                    lastScanElement.textContent = data.last_scan_time;
+                }
+                
+                showToast('Activity refreshed', 'success');
+            })
+            .catch(error => {
+                console.error('Error refreshing activity:', error);
+                showToast('Error refreshing activity: ' + error.message, 'danger');
+            })
+            .finally(() => {
+                icon.classList.remove('fa-spin');
+                btn.disabled = false;
+            });
+    }
+    
+    function showNotification(title, message) {
+        // Simple notification using alert for now
+        // In production, use a proper notification library
+        if (Notification.permission === 'granted') {
+            new Notification(title, { body: message });
+        }
+    }
+    
+    // Request notification permission
+    if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+    }
+    
+    // ---------------------------------------------------------------
+    // Shared task polling helper
+    // ---------------------------------------------------------------
+    function pollTaskResult(taskId, onComplete, onError, interval) {
+        interval = interval || 1500;
+        const poll = setInterval(() => {
+            // Use the raw fetch (not the overridden one) since /api/tasks
+            // is a global route, not firewall-scoped
+            _originalFetch('/api/tasks/' + taskId)
+                .then(r => r.json())
+                .then(task => {
+                    if (task.status === 'completed') {
+                        clearInterval(poll);
+                        onComplete(task.result || {});
+                    } else if (task.status === 'failed') {
+                        clearInterval(poll);
+                        onError(task.error || 'Unknown error');
+                    }
+                    // else still pending/in_progress — keep polling
+                })
+                .catch(() => {
+                    clearInterval(poll);
+                    onError('Lost connection while waiting for result');
+                });
+        }, interval);
+    }
+
+    function triggerScan() {
+        // Show scan modal
+        const modal = new bootstrap.Modal(document.getElementById('scanModal'));
+        document.getElementById('scanProgress').style.display = 'block';
+        document.getElementById('scanResult').style.display = 'none';
+        modal.show();
+        
+        fetch('/api/scan', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                if (data.task_id) {
+                    // Non-blocking: poll for result
+                    pollTaskResult(data.task_id, function(result) {
+                        document.getElementById('scanProgress').style.display = 'none';
+                        document.getElementById('scanResult').style.display = 'block';
+                        const iconDiv = document.getElementById('scanResultIcon');
+                        const messageDiv = document.getElementById('scanResultMessage');
+
+                        if (result.success) {
+                            const hasChanges = result.diff && result.diff.has_changes;
+                            if (hasChanges) {
+                                playDriftSound();
+                                iconDiv.innerHTML = '<i class="bi bi-exclamation-triangle display-1 text-warning"></i>';
+                                messageDiv.innerHTML = `
+                                    <div class="alert alert-warning"><strong>⚠ Changes Detected</strong></div>
+                                    <p>Configuration has drifted from baseline.</p>
+                                    <p class="text-muted small">Check the Logs page for detailed information about what changed.</p>
+                                `;
+                            } else {
+                                iconDiv.innerHTML = '<i class="bi bi-check-circle display-1 text-success"></i>';
+                                messageDiv.innerHTML = `
+                                    <div class="alert alert-success"><strong>✓ No Changes Detected</strong></div>
+                                    <p>Configuration matches baseline.</p>
+                                `;
+                            }
+                        } else {
+                            iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                            messageDiv.innerHTML = `
+                                <div class="alert alert-danger"><strong>✗ Scan Failed</strong></div>
+                                <p>${result.error || 'Unknown error'}</p>
+                            `;
+                        }
+                    }, function(errorMsg) {
+                        document.getElementById('scanProgress').style.display = 'none';
+                        document.getElementById('scanResult').style.display = 'block';
+                        document.getElementById('scanResultIcon').innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                        document.getElementById('scanResultMessage').innerHTML = `
+                            <div class="alert alert-danger"><strong>✗ Scan Failed</strong></div>
+                            <p>${errorMsg}</p>
+                        `;
+                    });
+                } else if (data.success !== undefined) {
+                    // Legacy synchronous response (fallback)
+                    document.getElementById('scanProgress').style.display = 'none';
+                    document.getElementById('scanResult').style.display = 'block';
+                    const iconDiv = document.getElementById('scanResultIcon');
+                    const messageDiv = document.getElementById('scanResultMessage');
+                    if (data.success) {
+                        if (data.has_changes) {
+                            playDriftSound();
+                            iconDiv.innerHTML = '<i class="bi bi-exclamation-triangle display-1 text-warning"></i>';
+                            messageDiv.innerHTML = `<div class="alert alert-warning"><strong>⚠ Changes Detected</strong></div><p>Configuration has drifted from baseline.</p>`;
+                        } else {
+                            iconDiv.innerHTML = '<i class="bi bi-check-circle display-1 text-success"></i>';
+                            messageDiv.innerHTML = `<div class="alert alert-success"><strong>✓ No Changes Detected</strong></div><p>Configuration matches baseline.</p>`;
+                        }
+                    } else {
+                        iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                        messageDiv.innerHTML = `<div class="alert alert-danger"><strong>✗ Scan Failed</strong></div><p>${data.error}</p>`;
+                    }
+                } else {
+                    throw new Error(data.error || 'Unexpected response');
+                }
+            })
+            .catch(error => {
+                document.getElementById('scanProgress').style.display = 'none';
+                document.getElementById('scanResult').style.display = 'block';
+                document.getElementById('scanResultIcon').innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                document.getElementById('scanResultMessage').innerHTML = `
+                    <div class="alert alert-danger"><strong>✗ Error</strong></div>
+                    <p>${error}</p>
+                `;
+            });
+    }
+
+    function triggerEnforcement() {
+        // Show enforcement modal
+        const modal = new bootstrap.Modal(document.getElementById('enforcementModal'));
+        document.getElementById('enforcementConfirm').style.display = 'block';
+        document.getElementById('enforcementProgress').style.display = 'none';
+        document.getElementById('enforcementResult').style.display = 'none';
+        document.getElementById('enforcementConfirmBtn').style.display = 'inline-block';
+        document.getElementById('enforcementCancelBtn').style.display = 'inline-block';
+        document.getElementById('enforcementCloseBtn').style.display = 'none';
+        
+        // Load baselines
+        const select = document.getElementById('baselineSelect');
+        select.innerHTML = '<option value="">Loading baselines...</option>';
+        
+        fetch('/api/baselines')
+            .then(response => response.json())
+            .then(data => {
+                if (data.success && data.baselines && data.baselines.length > 0) {
+                    select.innerHTML = '';
+                    // Sort by timestamp (newest first) and select latest by default
+                    const baselines = data.baselines.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+                    baselines.forEach((baseline, index) => {
+                        const option = document.createElement('option');
+                        option.value = baseline.baseline_id;
+                        const ts = baseline.timestamp ? baseline.timestamp.substring(0, 16).replace('T', ' ') : 'Unknown';
+                        const latestTag = index === 0 ? ' ★ LATEST' : '';
+                        option.textContent = `${baseline.label} (${ts})${latestTag}`;
+                        if (index === 0) option.selected = true;  // Default to latest
+                        select.appendChild(option);
+                    });
+                } else {
+                    select.innerHTML = '<option value="">No baselines available</option>';
+                }
+            })
+            .catch(error => {
+                select.innerHTML = '<option value="">Error loading baselines</option>';
+            });
+        
+        modal.show();
+    }
+    
+    function executeEnforcement() {
+        const selectedBaseline = document.getElementById('baselineSelect').value;
+        
+        document.getElementById('enforcementConfirm').style.display = 'none';
+        document.getElementById('enforcementProgress').style.display = 'none';
+        document.getElementById('enforcementResult').style.display = 'block';
+        document.getElementById('enforcementConfirmBtn').style.display = 'none';
+        document.getElementById('enforcementCancelBtn').style.display = 'none';
+        
+        const iconDiv = document.getElementById('enforcementResultIcon');
+        const consoleDiv = document.getElementById('enforcementConsole');
+        
+        // Show spinner in icon area while streaming
+        iconDiv.innerHTML = '<div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div><p class="mt-2">Enforcing baseline...</p>';
+        consoleDiv.innerHTML = '';
+        
+        // Use Server-Sent Events for live streaming with baseline parameter
+        let url = selectedBaseline ? `/api/enforce/stream?baseline_id=${encodeURIComponent(selectedBaseline)}` : '/api/enforce/stream';
+        if (apiPrefix) url = apiPrefix + url;
+        const eventSource = new EventSource(url);
+        
+        eventSource.onmessage = function(event) {
+            try {
+                const data = JSON.parse(event.data);
+                
+                if (data.type === 'progress') {
+                    // Append new line to console
+                    const line = data.message;
+                    let lineHtml = '';
+                    
+                    if (line.startsWith('✓')) {
+                        lineHtml = `<div class="text-success">${escapeHtml(line)}</div>`;
+                    } else if (line.startsWith('✗')) {
+                        lineHtml = `<div class="text-danger">${escapeHtml(line)}</div>`;
+                    } else if (line.startsWith('⚠')) {
+                        lineHtml = `<div class="text-warning">${escapeHtml(line)}</div>`;
+                    } else if (line.startsWith('═')) {
+                        lineHtml = `<div class="text-info">${escapeHtml(line)}</div>`;
+                    } else {
+                        lineHtml = `<div>${escapeHtml(line)}</div>`;
+                    }
+                    
+                    consoleDiv.innerHTML += lineHtml;
+                    consoleDiv.scrollTop = consoleDiv.scrollHeight;
+                    
+                } else if (data.type === 'complete') {
+                    // Show final result
+                    eventSource.close();
+                    document.getElementById('enforcementCloseBtn').style.display = 'inline-block';
+                    
+                    if (data.success) {
+                        playRemediationSound();
+                        iconDiv.innerHTML = '<i class="bi bi-check-circle display-1 text-success"></i><p class="mt-2 text-success">Baseline Enforced Successfully</p>';
+                    } else {
+                        iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i><p class="mt-2 text-danger">Enforcement Failed</p>';
+                        if (data.message) {
+                            consoleDiv.innerHTML += `<div class="text-danger">✗ ${escapeHtml(data.message)}</div>`;
+                        }
+                    }
+                    consoleDiv.scrollTop = consoleDiv.scrollHeight;
+                    
+                } else if (data.type === 'keepalive') {
+                    // Ignore keepalive messages
+                }
+            } catch (e) {
+                console.error('Error parsing SSE message:', e);
+            }
+        };
+        
+        eventSource.onerror = function(error) {
+            eventSource.close();
+            document.getElementById('enforcementCloseBtn').style.display = 'inline-block';
+            iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i><p class="mt-2 text-danger">Connection Error</p>';
+            consoleDiv.innerHTML += `<div class="text-danger">✗ Connection to server lost</div>`;
+        };
+    }
+    
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    function startMonitoring() {
+        // Show spinning overlay
+        const overlay = document.getElementById('monitoringOverlay');
+        if (overlay) overlay.style.display = 'flex';
+
+        fetch('/api/monitoring/start', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    location.reload();
+                } else {
+                    if (overlay) overlay.style.display = 'none';
+                    showToast('Failed to start monitoring: ' + data.error, 'danger');
+                }
+            })
+            .catch(error => {
+                if (overlay) overlay.style.display = 'none';
+                showToast('Error: ' + error, 'danger');
+            });
+    }
+
+    function stopMonitoring() {
+        if (!confirm('Stop monitoring?')) return;
+        
+        fetch('/api/monitoring/stop', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    location.reload();
+                } else {
+                    showToast('Failed to stop monitoring: ' + data.error, 'danger');
+                }
+            })
+            .catch(error => showToast('Error: ' + error, 'danger'));
+    }
+    
+    function confirmEnableEnforcement() {
+        const modal = new bootstrap.Modal(document.getElementById('enableEnforcementModal'));
+        modal.show();
+    }
+    
+    function toggleEnforcementMode(enable) {
+        // CRITICAL: Check if monitoring is enabled before allowing enforcement
+        if (enable) {
+            fetch('/api/status')
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.running) {
+                        alert('✗ Cannot enable enforcement: Monitoring is not running.\n\nPlease start monitoring first.');
+                        return;
+                    }
+                    // Monitoring is running, proceed with enforcement toggle
+                    doToggleEnforcement(enable);
+                })
+                .catch(err => alert('✗ Error checking status: ' + err.message));
+        } else {
+            // Disabling enforcement - no check needed
+            doToggleEnforcement(enable);
+        }
+    }
+    
+    function doToggleEnforcement(enable) {
+        // Close modal if open
+        const modalEl = document.getElementById('enableEnforcementModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+        
+        fetch('/api/settings/enforcement', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: enable })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                location.reload();
+            } else {
+                showToast('Failed to update enforcement mode: ' + data.error, 'danger');
+            }
+        })
+        .catch(error => showToast('Error: ' + error, 'danger'));
+    }
+
+    function reconnectAgent() {
+        // Show reconnect modal
+        const modal = new bootstrap.Modal(document.getElementById('reconnectModal'));
+        document.getElementById('reconnectConfirm').style.display = 'block';
+        document.getElementById('reconnectProgress').style.display = 'none';
+        document.getElementById('reconnectResult').style.display = 'none';
+        document.getElementById('reconnectConfirmBtn').style.display = 'inline-block';
+        document.getElementById('reconnectCancelBtn').style.display = 'inline-block';
+        modal.show();
+    }
+    
+    function executeReconnect() {
+        document.getElementById('reconnectConfirm').style.display = 'none';
+        document.getElementById('reconnectProgress').style.display = 'block';
+        document.getElementById('reconnectConfirmBtn').style.display = 'none';
+        document.getElementById('reconnectCancelBtn').style.display = 'none';
+        
+        fetch('/api/reconnect', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('reconnectProgress').style.display = 'none';
+                document.getElementById('reconnectResult').style.display = 'block';
+                
+                const iconDiv = document.getElementById('reconnectResultIcon');
+                const messageDiv = document.getElementById('reconnectResultMessage');
+                
+                if (data.success) {
+                    iconDiv.innerHTML = '<i class="bi bi-check-circle display-1 text-success"></i>';
+                    messageDiv.innerHTML = `
+                        <div class="alert alert-success">
+                            <strong>✓ ${data.message}</strong>
+                        </div>
+                    `;
+                    // Reload after 2 seconds
+                    setTimeout(() => location.reload(), 2000);
+                } else {
+                    iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                    messageDiv.innerHTML = `
+                        <div class="alert alert-danger">
+                            <strong>✗ Reconnect Failed</strong>
+                        </div>
+                        <p>${data.error}</p>
+                    `;
+                    document.getElementById('reconnectCancelBtn').style.display = 'inline-block';
+                    document.getElementById('reconnectCancelBtn').textContent = 'Close';
+                }
+            })
+            .catch(error => {
+                document.getElementById('reconnectProgress').style.display = 'none';
+                document.getElementById('reconnectResult').style.display = 'block';
+                document.getElementById('reconnectResultIcon').innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                document.getElementById('reconnectResultMessage').innerHTML = `
+                    <div class="alert alert-danger">
+                        <strong>✗ Error</strong>
+                    </div>
+                    <p>${error}</p>
+                `;
+                document.getElementById('reconnectCancelBtn').style.display = 'inline-block';
+                document.getElementById('reconnectCancelBtn').textContent = 'Close';
+            });
+    }
+    
+    function showToast(message, type) {
+        // Simple toast notification
+        const toast = document.createElement('div');
+        toast.className = `alert alert-${type} position-fixed bottom-0 end-0 m-3`;
+        toast.style.zIndex = '9999';
+        toast.innerHTML = message;
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 5000);
+    }
+
+    // Auto-refresh activity every 10 seconds for better responsiveness
+    setInterval(() => {
+        refreshActivity();
+    }, 10000);
+    
+    // Initial activity refresh on page load
+    refreshActivity();
+    
+    // ==================== HEALTH CHECK CACHE POLLING ====================
+    function updateHealthCheckStatus(data) {
+        // Update HTTP status card
+        const httpIcon = document.getElementById('httpStatusIcon');
+        const httpBadge = document.getElementById('httpStatusBadge');
+        const httpAge = document.getElementById('httpStatusAge');
+        const httpData = data.http || {};
+
+        if (httpData.status === 'online') {
+            httpIcon.className = 'bi bi-globe display-4 text-success mb-3';
+            httpBadge.className = 'badge bg-success fs-6';
+            httpBadge.innerHTML = '<i class="bi bi-check-circle me-1"></i> ONLINE';
+        } else if (httpData.status === 'offline' || httpData.status === 'error') {
+            httpIcon.className = 'bi bi-globe display-4 text-danger mb-3';
+            httpBadge.className = 'badge bg-danger fs-6';
+            httpBadge.innerHTML = '<i class="bi bi-x-circle me-1"></i> Unreachable';
+        } else {
+            httpIcon.className = 'bi bi-globe display-4 text-secondary mb-3';
+            httpBadge.className = 'badge bg-secondary fs-6';
+            httpBadge.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Pending';
+        }
+        httpAge.textContent = httpData.age_seconds != null ? Math.round(httpData.age_seconds) + 's ago' : '';
+
+        // Update SSH status card
+        const sshIcon = document.getElementById('sshStatusIcon');
+        const sshBadge = document.getElementById('sshStatusBadge');
+        const sshAge = document.getElementById('sshStatusAge');
+        const sshData = data.ssh || {};
+
+        if (sshData.status === 'online') {
+            sshIcon.className = 'bi bi-terminal display-4 text-success mb-3';
+            sshBadge.className = 'badge bg-success fs-6';
+            sshBadge.innerHTML = '<i class="bi bi-check-circle me-1"></i> ONLINE';
+        } else if (sshData.status === 'offline' || sshData.status === 'error') {
+            sshIcon.className = 'bi bi-terminal display-4 text-danger mb-3';
+            sshBadge.className = 'badge bg-danger fs-6';
+            sshBadge.innerHTML = '<i class="bi bi-x-circle me-1"></i> Unreachable';
+        } else {
+            sshIcon.className = 'bi bi-terminal display-4 text-secondary mb-3';
+            sshBadge.className = 'badge bg-secondary fs-6';
+            sshBadge.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Pending';
+        }
+        sshAge.textContent = sshData.age_seconds != null ? Math.round(sshData.age_seconds) + 's ago' : '';
+    }
+
+    function pollHealthChecks() {
+        // Use the bulk endpoint (which works reliably) and extract this firewall's data
+        // IMPORTANT: Use _originalFetch to bypass the apiPrefix override — the
+        // /api/health-checks route is registered globally, NOT under /fw/<fw_id>
+        const fwId = '{{ firewall_id }}';
+        _originalFetch('/api/health-checks')
+            .then(r => {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            })
+            .then(data => {
+                if (data.firewalls && data.firewalls[fwId]) {
+                    updateHealthCheckStatus(data.firewalls[fwId]);
+                }
+            })
+            .catch((err) => {
+                console.warn('Health check poll failed:', err);
+                const httpIcon = document.getElementById('httpStatusIcon');
+                const httpBadge = document.getElementById('httpStatusBadge');
+                httpIcon.className = 'bi bi-globe display-4 text-warning mb-3';
+                httpBadge.className = 'badge bg-warning text-dark fs-6';
+                httpBadge.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i> ERROR';
+                const sshIcon = document.getElementById('sshStatusIcon');
+                const sshBadge = document.getElementById('sshStatusBadge');
+                sshIcon.className = 'bi bi-terminal display-4 text-warning mb-3';
+                sshBadge.className = 'badge bg-warning text-dark fs-6';
+                sshBadge.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i> ERROR';
+            });
+    }
+
+    // Poll health check cache every 15 seconds
+    setInterval(pollHealthChecks, 15000);
+    // Initial poll on page load
+    pollHealthChecks();
+    
+    // ==================== PFCTL STATUS ====================
+    let _pfctlEnabled = null;
+    
+    function checkPfctlStatus() {
+        fetch('/api/pfctl/status')
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    _pfctlEnabled = data.enabled;
+                    updatePfctlUI(data.enabled);
+                } else {
+                    const icon = document.getElementById('pfctlStatusIcon');
+                    const badge = document.getElementById('pfctlStatusBadge');
+                    icon.className = 'bi bi-funnel display-4 text-warning mb-3';
+                    badge.className = 'badge bg-warning text-dark fs-6';
+                    badge.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i> UNKNOWN';
+                    document.getElementById('pfctlToggleContainer').style.display = 'none';
+                }
+            })
+            .catch(error => {
+                const icon = document.getElementById('pfctlStatusIcon');
+                const badge = document.getElementById('pfctlStatusBadge');
+                document.getElementById('pfctlToggleContainer').style.display = 'none';
+                icon.className = 'bi bi-funnel display-4 text-warning mb-3';
+                badge.className = 'badge bg-warning text-dark fs-6';
+                badge.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i> ERROR';
+            });
+    }
+    
+    function togglePfctl() {
+        if (_pfctlEnabled === null) return;
+        
+        const action = _pfctlEnabled ? 'disable' : 'enable';
+        const confirmMsg = _pfctlEnabled
+            ? 'Disabling the packet filter will stop all firewall rules. Are you sure?'
+            : 'Enable the packet filter?';
+        
+        if (action === 'disable' && !confirm(confirmMsg)) return;
+        
+        const btn = document.getElementById('pfctlToggleBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Working...';
+        
+        fetch('/api/pfctl/toggle', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({action: action})
+        })
+        .then(response => response.json())
+        .then(data => {
+            btn.disabled = false;
+            if (data.success) {
+                // Update UI immediately from the toggle result (no race condition)
+                _pfctlEnabled = (action === 'enable');
+                updatePfctlUI(_pfctlEnabled);
+                // Delayed re-check to confirm actual state
+                setTimeout(checkPfctlStatus, 2000);
+            } else {
+                alert('pfctl toggle failed: ' + (data.error || 'Unknown error'));
+                checkPfctlStatus();
+            }
+        })
+        .catch(error => {
+            btn.disabled = false;
+            alert('pfctl toggle error: ' + error);
+            checkPfctlStatus();
+        });
+    }
+    
+    function updatePfctlUI(enabled) {
+        const icon = document.getElementById('pfctlStatusIcon');
+        const badge = document.getElementById('pfctlStatusBadge');
+        const toggleContainer = document.getElementById('pfctlToggleContainer');
+        const toggleBtn = document.getElementById('pfctlToggleBtn');
+        toggleContainer.style.display = '';
+        
+        // Update tooltip based on state
+        const disableTip = '⚠️ This will turn off the packet filter on pfSense.<br>All traffic will be forwarded <strong>without filtering</strong>.';
+        const enableTip = '✅ Re-enable the packet filter to resume firewall rule enforcement.';
+        
+        if (enabled) {
+            icon.className = 'bi bi-funnel-fill display-4 text-success mb-3';
+            badge.className = 'badge bg-success fs-6';
+            badge.innerHTML = '<i class="bi bi-check-circle me-1"></i> ENABLED';
+            toggleBtn.className = 'btn btn-sm btn-outline-danger';
+            toggleBtn.innerHTML = '<i class="bi bi-toggle-off me-1"></i> Disable';
+            toggleBtn.setAttribute('data-bs-original-title', disableTip);
+        } else {
+            icon.className = 'bi bi-funnel display-4 text-danger mb-3';
+            badge.className = 'badge bg-danger fs-6';
+            badge.innerHTML = '<i class="bi bi-x-circle me-1"></i> DISABLED';
+            toggleBtn.className = 'btn btn-sm btn-outline-success';
+            toggleBtn.innerHTML = '<i class="bi bi-toggle-on me-1"></i> Enable';
+            toggleBtn.setAttribute('data-bs-original-title', enableTip);
+        }
+        
+        // Re-init tooltip (Bootstrap needs this after content change)
+        const existing = bootstrap.Tooltip.getInstance(toggleBtn);
+        if (existing) existing.dispose();
+        new bootstrap.Tooltip(toggleBtn);
+    }
+    
+    // Initial pfctl check
+    checkPfctlStatus();
+    
+    // Initialize tooltip on the pfctl button once DOM is ready
+    const pfctlBtn = document.getElementById('pfctlToggleBtn');
+    if (pfctlBtn) new bootstrap.Tooltip(pfctlBtn);
+    
+    // Periodic pfctl check (every 20s, same as HTTP/SSH)
+    setInterval(checkPfctlStatus, 20000);
+    
+    // ==================== DASHBOARD SESSION MONITOR ====================
+    let dashSessionInterval = null;
+    // Separate sound files for session types (Task 8.5)
+    const sshSessionSound = new Audio('/sounds/NewSSH.mp3');
+    const webSessionSound = new Audio('/sounds/NewWebSession.mp3');
+    
+    // Store current new session for modal actions
+    let currentNewSession = null;
+    let pendingBlockIP = null;
+    let pendingBlockType = null;
+    
+    // Session enforcement settings cache
+    let sessionEnforcementSettings = {
+        enforce_ssh: false,
+        enforce_web: false,
+        full_lockdown: false,
+        sound_enabled: false  // Default to false - will be loaded from settings
+    };
+    
+    function toggleDashSessionMonitor() {
+        const enabled = document.getElementById('dash_session_toggle').checked;
+        if (enabled) {
+            enableDashSessionMonitor();
+        } else {
+            disableDashSessionMonitor();
+        }
+    }
+    
+    function enableDashSessionMonitor() {
+        // Show info modal first
+        if (!confirm('Enable Active Sessions Monitor?\n\nThis will:\n• Monitor SSH and Web GUI sessions on pfSense\n• Alert you when new sessions are detected\n• Run continuously in the background\n\nNote: Enter your tool IP address to avoid false alerts.')) {
+            return;
+        }
+        
+        // Prompt for tool IP
+        const toolIP = prompt('Enter your tool IP address (e.g., 192.168.1.100):\n\nSessions from this IP will be marked as "You" and won\'t trigger alerts.');
+        if (toolIP === null) return; // User cancelled
+        
+        document.getElementById('dash_session_toggle').checked = true;
+        document.getElementById('dash_session_badge').textContent = 'LIVE';
+        document.getElementById('dash_session_badge').className = 'badge bg-success ms-2';
+        document.getElementById('dash_session_disabled').style.display = 'none';
+        document.getElementById('dash_session_enabled').style.display = 'block';
+        document.getElementById('dash_session_refresh_btn').style.display = 'inline-block';
+        
+        // Set tool IP if provided
+        if (toolIP.trim()) {
+            document.getElementById('dash_tool_ip').value = toolIP.trim();
+            updateToolIP();
+        }
+        
+        // Load enforcement settings
+        loadSessionEnforcementSettings();
+        
+        // Start monitoring
+        checkDashSessions();
+        refreshSessionHistory();
+        loadKnownAndBlockedIPs();
+        
+        // Get frequency from input or use default
+        const frequency = parseInt(document.getElementById('dash_monitor_frequency').value) * 1000 || 60000;
+        dashSessionInterval = setInterval(checkDashSessions, frequency);
+        
+        // Save preference
+        localStorage.setItem('dcm_dash_session_monitor', 'true');
+    }
+    
+    function disableDashSessionMonitor() {
+        document.getElementById('dash_session_toggle').checked = false;
+        document.getElementById('dash_session_badge').textContent = 'DISABLED';
+        document.getElementById('dash_session_badge').className = 'badge bg-secondary ms-2';
+        document.getElementById('dash_session_disabled').style.display = 'block';
+        document.getElementById('dash_session_enabled').style.display = 'none';
+        document.getElementById('dash_session_refresh_btn').style.display = 'none';
+        
+        if (dashSessionInterval) {
+            clearInterval(dashSessionInterval);
+            dashSessionInterval = null;
+        }
+        
+        localStorage.setItem('dcm_dash_session_monitor', 'false');
+    }
+    
+    // Update monitoring frequency
+    function updateMonitoringFrequency() {
+        const frequency = parseInt(document.getElementById('dash_monitor_frequency').value) * 1000 || 60000;
+        
+        // Restart interval with new frequency
+        if (dashSessionInterval) {
+            clearInterval(dashSessionInterval);
+            dashSessionInterval = setInterval(checkDashSessions, frequency);
+        }
+        
+        // Save to server
+        fetch('/api/hardening/sessions/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                frequency: parseInt(document.getElementById('dash_monitor_frequency').value)
+            })
+        })
+        .catch(err => console.error('Error updating frequency:', err));
+    }
+    
+    // Update tool IP
+    function updateToolIP() {
+        const toolIP = document.getElementById('dash_tool_ip').value.trim();
+        
+        // Save to server
+        fetch('/api/hardening/sessions/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                exclude_ip: toolIP
+            })
+        })
+        .then(r => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+        })
+        .then(data => {
+            if (data.success) {
+                // Refresh sessions to update "You" badges
+                checkDashSessions();
+            } else {
+                console.error('Error updating tool IP:', data.error);
+            }
+        })
+        .catch(err => console.error('Error updating tool IP:', err));
+    }
+    
+    function checkDashSessions() {
+        fetch('/api/hardening/sessions/live')
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    // Update SSH sessions
+                    renderDashSSH(data.ssh_sessions || []);
+                    document.getElementById('dash_ssh_count').textContent = (data.ssh_sessions || []).length;
+                    
+                    // Update Web sessions
+                    renderDashWeb(data.web_sessions || []);
+                    document.getElementById('dash_web_count').textContent = (data.web_sessions || []).length;
+                    
+                    // Update timestamp
+                    document.getElementById('dash_session_time').textContent = data.timestamp || new Date().toLocaleTimeString();
+                    
+                    // Handle new sessions - use modal instead of alert (Task 8.4)
+                    if (data.has_new && data.new_sessions && data.new_sessions.length > 0) {
+                        // Show modal for first new session
+                        showNewSessionModal(data.new_sessions[0]);
+                        
+                        // Play appropriate sound based on session type (Task 8.5)
+                        if (sessionEnforcementSettings.sound_enabled) {
+                            playSessionSound(data.new_sessions[0].type);
+                        }
+                        
+                        // Also show banner alert
+                        showDashNewSessionAlert(data.new_sessions);
+                    }
+                    
+                    // Refresh known and blocked IPs
+                    loadKnownAndBlockedIPs();
+                } else {
+                    document.getElementById('dash_ssh_sessions').innerHTML = `<div class="text-danger p-2">Error: ${data.error}</div>`;
+                }
+            })
+            .catch(err => {
+                document.getElementById('dash_ssh_sessions').innerHTML = `<div class="text-danger p-2">Error: ${err.message}</div>`;
+            });
+    }
+    
+    // Task 8.5: Play separate sound files for session types - ensure audio always plays
+    function playSessionSound(sessionType) {
+        try {
+            let audio;
+            if (sessionType === 'SSH' || sessionType === 'Console' || sessionType === 'Serial') {
+                audio = sshSessionSound;
+            } else if (sessionType === 'Web') {
+                audio = webSessionSound;
+            } else {
+                audio = sshSessionSound;
+            }
+            
+            // Reset and play
+            audio.currentTime = 0;
+            const playPromise = audio.play();
+            
+            if (playPromise !== undefined) {
+                playPromise.catch(error => {
+                    console.error('Audio playback failed:', error);
+                    // Try again with user interaction
+                    setTimeout(() => {
+                        audio.play().catch(e => console.error('Retry failed:', e));
+                    }, 100);
+                });
+            }
+        } catch (e) {
+            console.error('Error playing session sound:', e);
+        }
+    }
+    
+    // Load session enforcement settings
+    function loadSessionEnforcementSettings() {
+        fetch('/api/hardening/sessions/settings')
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    sessionEnforcementSettings = {
+                        enforce_ssh: data.enforce_ssh || false,
+                        enforce_web: data.enforce_web || false,
+                        full_lockdown: data.full_lockdown || false,
+                        sound_enabled: data.sound_enabled !== false
+                    };
+                    // Update dashboard toggles
+                    const sshToggle = document.getElementById('dash_enforce_ssh');
+                    const webToggle = document.getElementById('dash_enforce_web');
+                    const lockdownToggle = document.getElementById('dash_full_lockdown');
+                    const frequencyInput = document.getElementById('dash_monitor_frequency');
+                    const toolIPInput = document.getElementById('dash_tool_ip');
+                    
+                    if (sshToggle) sshToggle.checked = sessionEnforcementSettings.enforce_ssh;
+                    if (webToggle) webToggle.checked = sessionEnforcementSettings.enforce_web;
+                    if (lockdownToggle) lockdownToggle.checked = sessionEnforcementSettings.full_lockdown;
+                    if (frequencyInput) frequencyInput.value = data.frequency || 60;
+                    if (toolIPInput) toolIPInput.value = data.exclude_ip || '';
+                    
+                    updateEnforcementWarning();
+                }
+            })
+            .catch(err => console.error('Error loading session settings:', err));
+    }
+    
+    function updateEnforcementWarning() {
+        const warningDiv = document.getElementById('dash_enforcement_warning');
+        if (warningDiv) {
+            if (!sessionEnforcementSettings.enforce_ssh && !sessionEnforcementSettings.enforce_web && !sessionEnforcementSettings.full_lockdown) {
+                warningDiv.classList.remove('d-none');
+            } else {
+                warningDiv.classList.add('d-none');
+            }
+        }
+    }
+    
+    // Task 8.8: Render SSH sessions with correct type labels and kick buttons
+    function renderDashSSH(sessions) {
+        const div = document.getElementById('dash_ssh_sessions');
+        if (!sessions || sessions.length === 0) {
+            div.innerHTML = '<div class="text-center text-success py-2 small"><i class="bi bi-check-circle me-1"></i>No active SSH sessions</div>';
+            return;
+        }
+        
+        let html = '<table class="table table-dark table-sm mb-0"><tbody>';
+        sessions.forEach(s => {
+            const isTool = s.is_tool;
+            const rowClass = isTool ? '' : 'table-warning';
+            const toolBadge = isTool ? '<span class="badge bg-info" style="font-size:0.6rem">You</span>' : '';
+            // Task 8.8: Display correct session type labels (Console/SSH/Web)
+            let sourceBadge = '';
+            if (s.source === 'Console') {
+                sourceBadge = '<span class="badge bg-secondary" style="font-size:0.6rem">Console</span>';
+            } else if (s.source === 'Serial') {
+                sourceBadge = '<span class="badge bg-warning text-dark" style="font-size:0.6rem">Serial</span>';
+            } else if (s.source === 'SSH') {
+                sourceBadge = '<span class="badge bg-primary" style="font-size:0.6rem">SSH</span>';
+            }
+            // Add kick button for non-tool sessions
+            const kickBtn = !isTool && s.from_ip ? `<button class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" onclick="kickSession('ssh', '${escapeHtml(s.from_ip)}', '${escapeHtml(s.tty || '')}')" title="Kick Session"><i class="bi bi-x-circle"></i></button>` : '';
+            html += `<tr class="${rowClass}"><td class="small">${s.user || '-'} ${sourceBadge}</td><td class="small"><code>${s.from_ip || 'local'}</code>${toolBadge}${kickBtn}</td></tr>`;
+        });
+        html += '</tbody></table>';
+        div.innerHTML = html;
+    }
+    
+    function renderDashWeb(sessions) {
+        const div = document.getElementById('dash_web_sessions');
+        if (!sessions || sessions.length === 0) {
+            div.innerHTML = '<div class="text-center text-success py-2 small"><i class="bi bi-check-circle me-1"></i>No active web connections</div>';
+            return;
+        }
+        
+        let html = '<table class="table table-dark table-sm mb-0"><tbody>';
+        sessions.forEach(s => {
+            const isTool = s.is_tool;
+            const rowClass = isTool ? '' : 'table-warning';
+            const toolBadge = isTool ? '<span class="badge bg-info" style="font-size:0.6rem">You</span>' : '';
+            // Add kick button for non-tool sessions
+            const kickBtn = !isTool && s.ip ? `<button class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" onclick="kickSession('web', '${escapeHtml(s.ip)}', '')" title="Kick Session"><i class="bi bi-x-circle"></i></button>` : '';
+            html += `<tr class="${rowClass}"><td class="small">${s.user || '-'}</td><td class="small"><code>${s.ip || '-'}</code>${toolBadge}${kickBtn}</td></tr>`;
+        });
+        html += '</tbody></table>';
+        div.innerHTML = html;
+    }
+    
+    function showDashNewSessionAlert(newSessions) {
+        const alertDiv = document.getElementById('dash_new_session_alert');
+        const detailsSpan = document.getElementById('dash_new_session_details');
+        
+        let details = newSessions.map(s => `${s.type}: ${s.ip}`).join(', ');
+        detailsSpan.textContent = ' - ' + details;
+        
+        alertDiv.classList.remove('d-none');
+        setTimeout(() => alertDiv.classList.add('d-none'), 30000);
+    }
+    
+    function dismissDashAlert() {
+        document.getElementById('dash_new_session_alert').classList.add('d-none');
+    }
+    
+    // Task 8.4: Show Bootstrap modal for new session alerts instead of JavaScript alert
+    function showNewSessionModal(session) {
+        // Check if notifications are enabled
+        const notificationsEnabled = document.getElementById('dash_session_notifications').checked;
+        if (!notificationsEnabled) {
+            return; // Skip showing modal if notifications disabled
+        }
+        
+        currentNewSession = session;
+        
+        document.getElementById('newSessionType').textContent = session.type || 'Unknown';
+        document.getElementById('newSessionIP').textContent = session.ip || 'Unknown';
+        document.getElementById('newSessionUser').textContent = session.user || 'Unknown';
+        document.getElementById('newSessionTime').textContent = session.timestamp || new Date().toLocaleString();
+        
+        const modal = new bootstrap.Modal(document.getElementById('newSessionModal'));
+        modal.show();
+    }
+    
+    // Add new session IP to known IPs from modal
+    function addNewSessionToKnown() {
+        if (!currentNewSession || !currentNewSession.ip) {
+            showOperationResult(false, 'No session IP available');
+            return;
+        }
+        
+        const ip = currentNewSession.ip;
+        
+        // Close the new session modal
+        const newSessionModal = bootstrap.Modal.getInstance(document.getElementById('newSessionModal'));
+        if (newSessionModal) newSessionModal.hide();
+        
+        // Add to known IPs
+        fetch('/api/hardening/sessions/add-known-ip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ip: ip })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                showOperationResult(true, `IP ${ip} added to Known IPs`, null);
+                loadKnownAndBlockedIPs();
+                dismissDashAlert();
+            } else {
+                showOperationResult(false, data.error || 'Failed to add IP');
+            }
+        })
+        .catch(err => showOperationResult(false, err.message));
+        
+        currentNewSession = null;
+    }
+    
+    // Block new session IP from modal - shows confirmation first (Task 8.3)
+    function blockNewSession() {
+        if (!currentNewSession || !currentNewSession.ip) {
+            showOperationResult(false, 'No session IP available');
+            return;
+        }
+        
+        // Close the new session modal
+        const newSessionModal = bootstrap.Modal.getInstance(document.getElementById('newSessionModal'));
+        if (newSessionModal) newSessionModal.hide();
+        
+        // Show block confirmation modal
+        showBlockConfirmation(currentNewSession.ip, currentNewSession.type || 'SSH');
+        currentNewSession = null;
+    }
+    
+    // Task 8.3: Show block confirmation modal
+    function showBlockConfirmation(ip, sessionType) {
+        pendingBlockIP = ip;
+        pendingBlockType = sessionType.toLowerCase();
+        
+        document.getElementById('blockConfirmIP').textContent = ip;
+        document.getElementById('blockConfirmType').textContent = sessionType;
+        
+        // Update scope text based on full lockdown setting
+        const scopeText = document.getElementById('blockConfirmScopeText');
+        if (sessionEnforcementSettings.full_lockdown) {
+            scopeText.innerHTML = '<strong>Full Lockdown Mode:</strong> This will block the IP on <strong>ALL ports</strong>.';
+            document.getElementById('blockConfirmScope').className = 'alert alert-danger';
+        } else {
+            const ports = sessionType.toLowerCase() === 'ssh' ? 'SSH port (22)' : 'Web GUI port (443)';
+            scopeText.innerHTML = `This will block the IP on <strong>${ports}</strong> only.`;
+            document.getElementById('blockConfirmScope').className = 'alert alert-info';
+        }
+        
+        const modal = new bootstrap.Modal(document.getElementById('blockConfirmModal'));
+        modal.show();
+    }
+    
+    // Execute the block after confirmation
+    function executeBlockIP() {
+        if (!pendingBlockIP) {
+            showOperationResult(false, 'No IP to block');
+            return;
+        }
+        
+        const ip = pendingBlockIP;
+        const sessionType = pendingBlockType;
+        
+        // Close confirmation modal
+        const confirmModal = bootstrap.Modal.getInstance(document.getElementById('blockConfirmModal'));
+        if (confirmModal) confirmModal.hide();
+        
+        // Execute block
+        fetch('/api/hardening/sessions/block-ip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ip: ip, type: sessionType })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                // Task 8.2: Show operation result with pfctl output
+                showOperationResult(true, `IP ${ip} blocked successfully`, data.output);
+                loadKnownAndBlockedIPs();
+                dismissDashAlert();
+            } else {
+                showOperationResult(false, data.error || 'Failed to block IP', data.output);
+            }
+        })
+        .catch(err => showOperationResult(false, err.message));
+        
+        pendingBlockIP = null;
+        pendingBlockType = null;
+    }
+    
+    // Task 8.2: Show operation result modal with pfctl output
+    function showOperationResult(success, message, output) {
+        const header = document.getElementById('operationResultHeader');
+        const title = document.getElementById('operationResultTitle');
+        const iconDiv = document.getElementById('operationResultIcon');
+        const messageDiv = document.getElementById('operationResultMessage');
+        const outputDiv = document.getElementById('operationResultOutput');
+        
+        if (success) {
+            header.className = 'modal-header bg-success text-white';
+            title.innerHTML = '<i class="bi bi-check-circle me-2"></i>Operation Successful';
+            iconDiv.innerHTML = '<i class="bi bi-check-circle display-1 text-success"></i>';
+            messageDiv.innerHTML = `<div class="alert alert-success">${escapeHtml(message)}</div>`;
+        } else {
+            header.className = 'modal-header bg-danger text-white';
+            title.innerHTML = '<i class="bi bi-x-circle me-2"></i>Operation Failed';
+            iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+            messageDiv.innerHTML = `<div class="alert alert-danger">${escapeHtml(message)}</div>`;
+        }
+        
+        // Show pfctl output if available
+        if (output) {
+            outputDiv.style.display = 'block';
+            outputDiv.innerHTML = escapeHtml(output).replace(/\n/g, '<br>');
+        } else {
+            outputDiv.style.display = 'none';
+        }
+        
+        const modal = new bootstrap.Modal(document.getElementById('operationResultModal'));
+        modal.show();
+    }
+    
+    // Task 8.6: Known IPs management
+    function loadKnownAndBlockedIPs() {
+        fetch('/api/hardening/sessions/history')
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    renderKnownIPs(data.known_ips || []);
+                    renderBlockedIPs(data.blocked_ips || []);
+                }
+            })
+            .catch(err => console.error('Error loading IPs:', err));
+    }
+    
+    // Kick/logout session function
+    function kickSession(sessionType, ip, tty) {
+        if (!confirm(`Kick ${sessionType.toUpperCase()} session from ${ip}?\n\nThis will terminate the connection.`)) {
+            return;
+        }
+        
+        fetch('/api/hardening/sessions/kick', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                type: sessionType, 
+                ip: ip, 
+                tty: tty,
+                block: false 
+            })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                showOperationResult(true, data.message || 'Session terminated', data.output);
+                // Refresh sessions after kick
+                setTimeout(checkDashSessions, 1000);
+            } else {
+                showOperationResult(false, data.error || 'Failed to kick session', data.output);
+            }
+        })
+        .catch(err => showOperationResult(false, err.message));
+    }
+    
+    // Update enforcement settings from dashboard toggles
+    function updateEnforcementSetting(type) {
+        const enforceSSH = document.getElementById('dash_enforce_ssh').checked;
+        const enforceWeb = document.getElementById('dash_enforce_web').checked;
+        const fullLockdown = document.getElementById('dash_full_lockdown').checked;
+        
+        // Update local cache
+        sessionEnforcementSettings.enforce_ssh = enforceSSH;
+        sessionEnforcementSettings.enforce_web = enforceWeb;
+        sessionEnforcementSettings.full_lockdown = fullLockdown;
+        
+        // Save to server - use the field names the API expects
+        fetch('/api/hardening/sessions/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                enforce_ssh: enforceSSH,
+                enforce_web: enforceWeb,
+                full_lockdown: fullLockdown
+            })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                updateEnforcementWarning();
+                loadKnownAndBlockedIPs(); // Refresh to update status badges
+            } else {
+                showOperationResult(false, data.error || 'Failed to save enforcement settings');
+                // Revert checkbox on failure
+                loadSessionEnforcementSettings();
+            }
+        })
+        .catch(err => {
+            showOperationResult(false, err.message);
+            loadSessionEnforcementSettings();
+        });
+    }
+    
+    function renderKnownIPs(ips) {
+        const div = document.getElementById('dash_known_ips_list');
+        const countEl = document.getElementById('dash_known_count');
+        if (countEl) countEl.textContent = ips.length;
+        
+        if (!div) return;
+        
+        if (!ips || ips.length === 0) {
+            div.innerHTML = '<div class="text-center text-muted py-2 small">No known IPs</div>';
+            return;
+        }
+        
+        let html = '<div class="list-group list-group-flush">';
+        ips.forEach(ip => {
+            html += `
+                <div class="list-group-item list-group-item-action bg-dark text-white py-1 px-2 d-flex justify-content-between align-items-center">
+                    <code class="small">${escapeHtml(ip)}</code>
+                    <button class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeKnownIP('${escapeHtml(ip)}')" title="Remove">
+                        <i class="bi bi-x"></i>
+                    </button>
+                </div>
+            `;
+        });
+        html += '</div>';
+        div.innerHTML = html;
+    }
+    
+    function addKnownIP() {
+        const input = document.getElementById('dash_add_known_ip');
+        const ip = input.value.trim();
+        
+        if (!ip) {
+            showOperationResult(false, 'Please enter an IP address');
+            return;
+        }
+        
+        // Basic IP validation
+        const ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
+        if (!ipRegex.test(ip)) {
+            showOperationResult(false, 'Invalid IP address format');
+            return;
+        }
+        
+        fetch('/api/hardening/sessions/add-known-ip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ip: ip })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                input.value = '';
+                loadKnownAndBlockedIPs();
+                showOperationResult(true, `IP ${ip} added to Known IPs`);
+            } else {
+                showOperationResult(false, data.error || 'Failed to add IP');
+            }
+        })
+        .catch(err => showOperationResult(false, err.message));
+    }
+    
+    function removeKnownIP(ip) {
+        if (!confirm(`Remove ${ip} from Known IPs?`)) return;
+        
+        fetch('/api/hardening/sessions/remove-known-ip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ip: ip })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                loadKnownAndBlockedIPs();
+            } else {
+                showOperationResult(false, data.error || 'Failed to remove IP');
+            }
+        })
+        .catch(err => showOperationResult(false, err.message));
+    }
+    
+    // Task 8.7: Blocked IPs management
+    function renderBlockedIPs(ips) {
+        const div = document.getElementById('dash_blocked_ips_list');
+        const countEl = document.getElementById('dash_blocked_count');
+        if (countEl) countEl.textContent = ips.length;
+        
+        if (!div) return;
+        
+        if (!ips || ips.length === 0) {
+            div.innerHTML = '<div class="text-center text-muted py-2 small">No blocked IPs</div>';
+            return;
+        }
+        
+        // Check enforcement status for indicator
+        const enforced = sessionEnforcementSettings.enforce_ssh || sessionEnforcementSettings.enforce_web || sessionEnforcementSettings.full_lockdown;
+        
+        let html = '<div class="list-group list-group-flush">';
+        ips.forEach(ip => {
+            const statusBadge = enforced 
+                ? '<span class="badge bg-danger" style="font-size:0.6rem" title="Actively blocked at firewall">Active</span>'
+                : '<span class="badge bg-warning text-dark" style="font-size:0.6rem" title="Tracked but not enforced">Tracked</span>';
+            html += `
+                <div class="list-group-item list-group-item-action bg-dark text-white py-1 px-2 d-flex justify-content-between align-items-center">
+                    <span><code class="small">${escapeHtml(ip)}</code> ${statusBadge}</span>
+                    <button class="btn btn-sm btn-outline-success py-0 px-1" onclick="unblockIP('${escapeHtml(ip)}')" title="Unblock">
+                        <i class="bi bi-unlock"></i>
+                    </button>
+                </div>
+            `;
+        });
+        html += '</div>';
+        div.innerHTML = html;
+    }
+    
+    function unblockIP(ip) {
+        if (!confirm(`Unblock IP ${ip}?`)) return;
+        
+        fetch('/api/hardening/sessions/unblock-ip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ip: ip })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                showOperationResult(true, `IP ${ip} unblocked successfully`, data.output);
+                loadKnownAndBlockedIPs();
+            } else {
+                showOperationResult(false, data.error || 'Failed to unblock IP', data.output);
+            }
+        })
+        .catch(err => showOperationResult(false, err.message));
+    }
+    
+    // Task 8.8: Session history display with pagination (newest first)
+    function refreshSessionHistory() {
+        fetch('/api/sessions/history')
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    renderSessionHistory(data.ssh_history || [], data.web_history || []);
+                }
+            })
+            .catch(err => console.error('Error loading session history:', err));
+    }
+    
+    function renderSessionHistory(sshHistory, webHistory) {
+        const div = document.getElementById('dash_session_history');
+        if (!div) return;
+        
+        // Combine and sort by detected_at (newest first)
+        let allSessions = [];
+        
+        sshHistory.forEach(s => {
+            allSessions.push({
+                ...s,
+                sessionType: s.source || 'SSH'
+            });
+        });
+        
+        webHistory.forEach(s => {
+            allSessions.push({
+                ...s,
+                sessionType: 'Web'
+            });
+        });
+        
+        // Sort by detected_at descending (newest first)
+        allSessions.sort((a, b) => {
+            const dateA = new Date(a.detected_at || 0);
+            const dateB = new Date(b.detected_at || 0);
+            return dateB - dateA;
+        });
+        
+        if (allSessions.length === 0) {
+            div.innerHTML = '<div class="text-center text-muted py-3 small">No session history</div>';
+            return;
+        }
+        
+        // Pagination
+        const totalPages = Math.ceil(allSessions.length / SESSIONS_PER_PAGE);
+        if (sessionHistoryPage >= totalPages) {
+            sessionHistoryPage = 0;
+        }
+        
+        const startIdx = sessionHistoryPage * SESSIONS_PER_PAGE;
+        const endIdx = startIdx + SESSIONS_PER_PAGE;
+        const pageItems = allSessions.slice(startIdx, endIdx);
+        
+        let html = '<table class="table table-dark table-sm table-striped mb-3"><thead><tr><th>Type</th><th>User</th><th>IP</th><th>Date & Time</th></tr></thead><tbody>';
+        pageItems.forEach(s => {
+            let typeBadge = '';
+            if (s.sessionType === 'Console') {
+                typeBadge = '<span class="badge bg-secondary">Console</span>';
+            } else if (s.sessionType === 'Serial') {
+                typeBadge = '<span class="badge bg-warning text-dark">Serial</span>';
+            } else if (s.sessionType === 'SSH') {
+                typeBadge = '<span class="badge bg-primary">SSH</span>';
+            } else if (s.sessionType === 'Web') {
+                typeBadge = '<span class="badge bg-info">Web</span>';
+            } else {
+                typeBadge = `<span class="badge bg-secondary">${escapeHtml(s.sessionType)}</span>`;
+            }
+            
+            // Format date and time from detected_at
+            let dateTimeStr = '-';
+            if (s.detected_at) {
+                try {
+                    // Handle both ISO format (2026-01-29T12:57:22.879660) and space format (2026-01-29 12:57:34)
+                    let dateStr = s.detected_at;
+                    // Replace space with T for ISO format if needed
+                    if (dateStr.includes(' ') && !dateStr.includes('T')) {
+                        dateStr = dateStr.replace(' ', 'T');
+                    }
+                    const date = new Date(dateStr);
+                    
+                    // Check if date is valid
+                    if (!isNaN(date.getTime())) {
+                        dateTimeStr = date.toLocaleString('en-US', {
+                            year: 'numeric',
+                            month: '2-digit',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                            hour12: false
+                        });
+                    } else {
+                        dateTimeStr = s.detected_at;
+                    }
+                } catch (e) {
+                    console.error('Date parsing error:', e, s.detected_at);
+                    dateTimeStr = s.detected_at;
+                }
+            }
+            
+            html += `<tr><td>${typeBadge}</td><td class="small">${escapeHtml(s.user || '-')}</td><td class="small"><code>${escapeHtml(s.ip || s.from_ip || '-')}</code></td><td class="small">${dateTimeStr}</td></tr>`;
+        });
+        html += '</tbody></table>';
+        
+        // Add pagination controls
+        if (totalPages > 1) {
+            html += `<div class="d-flex justify-content-between align-items-center mt-2">
+                <small class="text-muted">Page ${sessionHistoryPage + 1} of ${totalPages} (${allSessions.length} total)</small>
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" class="btn btn-outline-secondary" onclick="prevSessionPage()" ${sessionHistoryPage === 0 ? 'disabled' : ''}>
+                        <i class="bi bi-chevron-left me-1"></i>Previous
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="nextSessionPage(${totalPages})" ${sessionHistoryPage >= totalPages - 1 ? 'disabled' : ''}>
+                        Next<i class="bi bi-chevron-right ms-1"></i>
+                    </button>
+                </div>
+            </div>`;
+        }
+        
+        div.innerHTML = html;
+    }
+    
+    function nextSessionPage(totalPages) {
+        if (sessionHistoryPage < totalPages - 1) {
+            sessionHistoryPage++;
+            refreshSessionHistory();
+        }
+    }
+    
+    function prevSessionPage() {
+        if (sessionHistoryPage > 0) {
+            sessionHistoryPage--;
+            refreshSessionHistory();
+        }
+    }
+    
+    function clearSessionHistory() {
+        if (!confirm('Clear session history?\n\nNote: Blocked IPs will be preserved.')) return;
+        
+        fetch('/api/hardening/sessions/clear-history', {
+            method: 'POST'
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                refreshSessionHistory();
+                loadKnownAndBlockedIPs();
+                showOperationResult(true, 'Session history cleared (blocked IPs preserved)');
+            } else {
+                showOperationResult(false, data.error || 'Failed to clear history');
+            }
+        })
+        .catch(err => showOperationResult(false, err.message));
+    }
+    
+    // Load saved preference on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        if (localStorage.getItem('dcm_dash_session_monitor') === 'true') {
+            document.getElementById('dash_session_toggle').checked = true;
+            document.getElementById('dash_session_badge').textContent = 'LIVE';
+            document.getElementById('dash_session_badge').className = 'badge bg-success ms-2';
+            document.getElementById('dash_session_disabled').style.display = 'none';
+            document.getElementById('dash_session_enabled').style.display = 'block';
+            document.getElementById('dash_session_refresh_btn').style.display = 'inline-block';
+            
+            loadSessionEnforcementSettings();
+            checkDashSessions();
+            refreshSessionHistory();
+            loadKnownAndBlockedIPs();
+            
+            // Get frequency from input or use default
+            const frequency = parseInt(document.getElementById('dash_monitor_frequency').value) * 1000 || 60000;
+            dashSessionInterval = setInterval(checkDashSessions, frequency);
+        }
+    });
+    
+    // ==================== SESSION NOTIFICATIONS ====================
+    /**
+     * Update session monitor display based on settings.
+     */
+    function updateSessionMonitorDisplay() {
+        fetch('/api/hardening/sessions/settings')
+            .then(r => r.json())
+            .then(data => {
+                const content = document.getElementById('dash_session_content');
+                
+                if (data.success && data.enabled) {
+                    // Session monitoring is enabled
+                    content.innerHTML = `
+                        <div class="row">
+                            <div class="col-md-6">
+                                <h6 class="text-info mb-2"><i class="bi bi-terminal me-1"></i>SSH Sessions</h6>
+                                <div id="dash_ssh_list" class="text-muted small">
+                                    <p class="text-center py-2">No active SSH sessions</p>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <h6 class="text-warning mb-2"><i class="bi bi-globe me-1"></i>Web Sessions</h6>
+                                <div id="dash_web_list" class="text-muted small">
+                                    <p class="text-center py-2">No active Web sessions</p>
+                                </div>
+                            </div>
+                        </div>
+                        <hr class="my-3">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="text-secondary mb-0"><i class="bi bi-clock-history me-1"></i>Session History</h6>
+                                <a href="{{ ("/fw/" + firewall_id + "/sessions-audit") if firewall_id else "/sessions-audit" }}" class="btn btn-sm btn-outline-info" title="View complete session audit log">
+                                    <i class="bi bi-file-earmark-text me-1"></i>Audit Log
+                                </a>
+                            </div>
+                            <div id="dash_session_history" class="text-muted small">
+                                <p class="text-center py-2">Loading history...</p>
+                            </div>
+                        </div>
+                        <div class="mt-3 text-end">
+                            <small class="text-muted">Frequency: ${data.frequency}s | Trusted IPs: ${data.trusted_ips ? data.trusted_ips.split('\n').filter(ip => ip.trim()).length : 0}</small>
+                        </div>
+                    `;
+                    
+                    // Load current sessions
+                    fetch('/api/sessions/current')
+                        .then(r => r.json())
+                        .then(sessions => {
+                            if (sessions.success) {
+                                let sshHtml = '';
+                                let webHtml = '';
+                                
+                                if (sessions.ssh_sessions && sessions.ssh_sessions.length > 0) {
+                                    sessions.ssh_sessions.forEach(s => {
+                                        sshHtml += `
+                                            <div class="mb-2 d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <strong>${s.user}</strong> from <code>${s.from_ip}</code>
+                                                </div>
+                                                <button class="btn btn-sm btn-danger" onclick="kickSSHSession('${s.from_ip}', '${s.tty || ''}')">
+                                                    <i class="bi bi-x-circle me-1"></i>Kick
+                                                </button>
+                                            </div>
+                                        `;
+                                    });
+                                } else {
+                                    sshHtml = '<p class="text-center py-2 text-muted">No active SSH sessions</p>';
+                                }
+                                
+                                if (sessions.web_sessions && sessions.web_sessions.length > 0) {
+                                    sessions.web_sessions.forEach(s => {
+                                        webHtml += `<div class="mb-2"><strong>${s.user || 'unknown'}</strong> from <code>${s.ip}</code></div>`;
+                                    });
+                                } else {
+                                    webHtml = '<p class="text-center py-2 text-muted">No active Web sessions</p>';
+                                }
+                                
+                                const sshDiv = document.getElementById('dash_ssh_list');
+                                const webDiv = document.getElementById('dash_web_list');
+                                if (sshDiv) sshDiv.innerHTML = sshHtml;
+                                if (webDiv) webDiv.innerHTML = webHtml;
+                            }
+                        })
+                        .catch(err => console.error('Error loading sessions:', err));
+                    
+                    // Load session history
+                    fetch('/api/sessions/history')
+                        .then(r => r.json())
+                        .then(history => {
+                            if (history.success) {
+                                let historyHtml = '';
+                                const allHistory = [];
+                                
+                                // Combine SSH and Web history
+                                if (history.ssh_history && history.ssh_history.length > 0) {
+                                    history.ssh_history.forEach(s => {
+                                        allHistory.push({
+                                            type: 'SSH',
+                                            user: s.user,
+                                            ip: s.from_ip,
+                                            time: s.detected_at
+                                        });
+                                    });
+                                }
+                                
+                                if (history.web_history && history.web_history.length > 0) {
+                                    history.web_history.forEach(s => {
+                                        allHistory.push({
+                                            type: 'Web',
+                                            user: s.user || 'unknown',
+                                            ip: s.ip,
+                                            time: s.detected_at
+                                        });
+                                    });
+                                }
+                                
+                                // Sort by time (newest first) and show last 5
+                                allHistory.sort((a, b) => new Date(b.time) - new Date(a.time));
+                                const recentHistory = allHistory.slice(0, 5);
+                                
+                                if (recentHistory.length > 0) {
+                                    historyHtml = '<table class="table table-dark table-sm table-striped mb-0"><thead><tr><th>Type</th><th>User</th><th>IP</th><th>Time</th></tr></thead><tbody>';
+                                    recentHistory.forEach(h => {
+                                        const typeBadge = h.type === 'SSH' ? '<span class="badge bg-primary">SSH</span>' : '<span class="badge bg-info">Web</span>';
+                                        const timeStr = h.time ? new Date(h.time).toLocaleTimeString() : '-';
+                                        historyHtml += `<tr><td>${typeBadge}</td><td class="small">${h.user}</td><td class="small"><code>${h.ip}</code></td><td class="small">${timeStr}</td></tr>`;
+                                    });
+                                    historyHtml += '</tbody></table>';
+                                } else {
+                                    historyHtml = '<p class="text-center py-2 text-muted">No session history</p>';
+                                }
+                                
+                                const historyDiv = document.getElementById('dash_session_history');
+                                if (historyDiv) historyDiv.innerHTML = historyHtml;
+                            }
+                        })
+                        .catch(err => console.error('Error loading session history:', err));
+                } else {
+                    // Session monitoring is disabled
+                    content.innerHTML = `
+                        <div class="text-center py-4">
+                            <i class="bi bi-info-circle display-4 text-info mb-3"></i>
+                            <h5 class="text-muted">Session Monitoring Disabled</h5>
+                            <p class="text-muted small mb-3">
+                                Enable session monitoring in <strong>Settings → Session Monitoring</strong> to see active sessions.
+                            </p>
+                            <a href="{{ ("/fw/" + firewall_id + "/settings#session") if firewall_id else "/settings#session" }}" class="btn btn-primary btn-sm">
+                                <i class="bi bi-gear me-1"></i> Configure
+                            </a>
+                        </div>
+                    `;
+                }
+            })
+            .catch(err => console.error('Error updating session monitor:', err));
+    }
+    
+    /**
+     * Kick an SSH session.
+     */
+    function kickSSHSession(ip, tty) {
+        if (!confirm(`Kick SSH session from ${ip}?`)) return;
+        
+        fetch('/api/sessions/kick', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                type: 'ssh',
+                ip: ip,
+                tty: tty
+            })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                showToast(`SSH session from ${ip} terminated`, 'success');
+                // Refresh session display
+                setTimeout(() => updateSessionMonitorDisplay(), 2000);
+            } else {
+                showToast(`Failed to kick session: ${data.error}`, 'danger');
+            }
+        })
+        .catch(err => showToast(`Error: ${err}`, 'danger'));
+    }
+    
+    /**
+     * Check for new session notifications and play sounds.
+     */
+    function checkSessionNotifications() {
+        fetch('/api/sessions/notifications')
+            .then(r => r.json())
+            .then(data => {
+                if (data.success && data.notifications && data.notifications.length > 0) {
+                    data.notifications.forEach(notif => {
+                        if (notif.type === 'ssh_session') {
+                            // Check if session sounds are enabled before playing
+                            if (sessionEnforcementSettings.sound_enabled) {
+                                const audio = new Audio('/sounds/NewSSH.mp3');
+                                audio.play().catch(e => console.log('SSH sound blocked:', e));
+                            }
+                            console.log(`New SSH session from ${notif.session.from_ip}`);
+                        } else if (notif.type === 'web_session') {
+                            // Check if session sounds are enabled before playing
+                            if (sessionEnforcementSettings.sound_enabled) {
+                                const audio = new Audio('/sounds/NewWebSession.mp3');
+                                audio.play().catch(e => console.log('Web sound blocked:', e));
+                            }
+                            console.log(`New Web session from ${notif.session.ip}`);
+                        }
+                    });
+                }
+            })
+            .catch(err => console.error('Error checking session notifications:', err));
+    }
+    
+    /**
+     * Poll for sound triggers from the backend.
+     * Plays sounds for drift, remediation, SSH sessions, and Web sessions.
+     */
+    function pollSoundTriggers() {
+        fetch('/api/sounds/triggers')
+            .then(r => r.json())
+            .then(data => {
+                if (data.success && data.triggers && data.triggers.length > 0) {
+                    data.triggers.forEach(trigger => {
+                        console.log(`Sound trigger: ${trigger.type}`);
+                        if (trigger.type === 'drift') {
+                            playDriftSound();
+                        } else if (trigger.type === 'remediation') {
+                            playRemediationSound();
+                        } else if (trigger.type === 'ssh_session') {
+                            // Check if session sounds are enabled before playing
+                            if (sessionEnforcementSettings.sound_enabled) {
+                                const audio = new Audio('/sounds/NewSSH.mp3');
+                                audio.play().catch(e => console.log('SSH sound blocked:', e));
+                            }
+                        } else if (trigger.type === 'web_session') {
+                            // Check if session sounds are enabled before playing
+                            if (sessionEnforcementSettings.sound_enabled) {
+                                const audio = new Audio('/sounds/NewWebSession.mp3');
+                                audio.play().catch(e => console.log('Web sound blocked:', e));
+                            }
+                        }
+                    });
+                }
+            })
+            .catch(err => console.error('Error polling sound triggers:', err));
+    }
+    
+    // ==================== DRIFT NOTIFICATION (Task 23.1) ====================
+    let lastBaselineStatus = null;
+    let driftNotificationDismissedUntil = 0;
+    
+    /**
+     * Check baseline status and show drift notification if needed.
+     * Only shows notification once per drift detection, respects "don't remind me" setting.
+     */
+    function checkDriftNotification() {
+        fetch('/api/recent-activity')
+            .then(r => r.json())
+            .then(data => {
+                if (!data.success) return;
+                
+                const currentStatus = data.baseline_status; // 'matches', 'drift', or 'unknown'
+                const now = Date.now();
+                
+                // Check if we should show the notification
+                if (currentStatus === 'drift' && lastBaselineStatus !== 'drift' && now > driftNotificationDismissedUntil) {
+                    // Baseline just drifted - show notification
+                    showDriftNotification();
+                }
+                
+                lastBaselineStatus = currentStatus;
+            })
+            .catch(err => console.error('Error checking drift status:', err));
+    }
+    
+    /**
+     * Show the drift notification modal.
+     */
+    function showDriftNotification() {
+        // Check if auto-baseline is enabled
+        const autoBaselineNote = document.getElementById('driftAutoBaselineNote');
+        if (autoBaselineNote) {
+            // For now, hide the note - we'd need to check settings to show it
+            autoBaselineNote.style.display = 'none';
+        }
+        
+        const modal = new bootstrap.Modal(document.getElementById('driftNotificationModal'));
+        modal.show();
+    }
+    
+    /**
+     * Dismiss drift notification.
+     */
+    function dismissDriftNotification() {
+        const modal = bootstrap.Modal.getInstance(document.getElementById('driftNotificationModal'));
+        if (modal) modal.hide();
+    }
+    
+    /**
+     * Dismiss drift notification for 5 minutes.
+     */
+    function dismissDriftNotificationFor5Min() {
+        // Set dismissal time to 5 minutes from now
+        driftNotificationDismissedUntil = Date.now() + (5 * 60 * 1000);
+        
+        // Store in localStorage for persistence across page reloads
+        localStorage.setItem('driftNotificationDismissedUntil', driftNotificationDismissedUntil.toString());
+        
+        const modal = bootstrap.Modal.getInstance(document.getElementById('driftNotificationModal'));
+        if (modal) modal.hide();
+    }
+    
+    // Restore dismissal time from localStorage on page load
+    const savedDismissalTime = localStorage.getItem('driftNotificationDismissedUntil');
+    if (savedDismissalTime) {
+        driftNotificationDismissedUntil = parseInt(savedDismissalTime);
+        // Clear if expired
+        if (Date.now() > driftNotificationDismissedUntil) {
+            localStorage.removeItem('driftNotificationDismissedUntil');
+            driftNotificationDismissedUntil = 0;
+        }
+    }
+    
+    // Check drift status every 10 seconds (same as activity refresh)
+    setInterval(checkDriftNotification, 10000);
+    
+    // Initial drift check on page load
+    checkDriftNotification();
+    
+    // Load session enforcement settings on page load (to get the correct sound_enabled value)
+    loadSessionEnforcementSettings();
+    
+    // Update session monitor display on page load
+    updateSessionMonitorDisplay();
+    
+    // Consolidated session monitoring every 30 seconds
+    // This updates both active sessions and checks for notifications
+    setInterval(() => {
+        updateSessionMonitorDisplay();
+        checkSessionNotifications();
+        // Also reload enforcement settings to pick up changes from Settings page
+        loadSessionEnforcementSettings();
+    }, 30000);
+    
+    // Poll for sound triggers every 5 seconds (for immediate playback)
+    // This is kept separate because sounds need faster response time
+    setInterval(pollSoundTriggers, 5000);
+    
+    // Initial checks on page load
+    updateSessionMonitorDisplay();
+    checkSessionNotifications();
+    pollSoundTriggers();
+    pollSoundTriggers();
+</script>
+{% endblock %}

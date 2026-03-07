@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+
+{% block title %}Logs - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1 class="mb-4">
+            <i class="bi bi-journal-text me-2"></i>
+            Change Logs
+        </h1>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <div class="row align-items-center">
+                    <div class="col-md-6">
+                        <i class="bi bi-filter me-2"></i>Filter Logs
+                    </div>
+                    <div class="col-md-6">
+                        <form method="get" class="row g-2">
+                            <div class="col-auto">
+                                <select name="filter_type" class="form-select form-select-sm">
+                                    <option value="">All Events</option>
+                                    <option value="change_detected" {% if filter_type == 'change_detected' %}selected{% endif %}>Changes Detected</option>
+                                    <option value="enforcement" {% if filter_type == 'enforcement' %}selected{% endif %}>Enforcement</option>
+                                    <option value="error" {% if filter_type == 'error' %}selected{% endif %}>Errors</option>
+                                    <option value="baseline_update" {% if filter_type == 'baseline_update' %}selected{% endif %}>Baseline Updates</option>
+                                </select>
+                            </div>
+                            <div class="col-auto">
+                                <button type="submit" class="btn btn-primary btn-sm">
+                                    <i class="bi bi-search"></i> Filter
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body">
+                {% if logs %}
+                    <div class="table-responsive">
+                        <table class="table table-dark table-hover">
+                            <thead>
+                                <tr>
+                                    <th width="5%"></th>
+                                    <th width="15%">Timestamp</th>
+                                    <th width="15%">Event Type</th>
+                                    <th width="10%">Severity</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in logs %}
+                                    <tr>
+                                        <td class="text-center">
+                                            {% if log.event_type == 'change_detected' %}
+                                                {% if log.details.has_changes %}
+                                                    <i class="bi bi-exclamation-triangle text-warning fs-5"></i>
+                                                {% else %}
+                                                    <i class="bi bi-check-circle text-success fs-5"></i>
+                                                {% endif %}
+                                            {% elif log.event_type == 'enforcement' %}
+                                                <i class="bi bi-shield-check text-success fs-5"></i>
+                                            {% elif log.event_type == 'error' %}
+                                                <i class="bi bi-x-circle text-danger fs-5"></i>
+                                            {% elif log.event_type == 'baseline_update' %}
+                                                <i class="bi bi-archive text-info fs-5"></i>
+                                            {% else %}
+                                                <i class="bi bi-info-circle text-secondary fs-5"></i>
+                                            {% endif %}
+                                        </td>
+                                        <td>{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                                        <td>
+                                            <span class="badge bg-secondary">
+                                                {{ log.event_type.replace('_', ' ').title() }}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            {% if log.severity == 'critical' %}
+                                                <span class="badge bg-danger">CRITICAL</span>
+                                            {% elif log.severity == 'warning' %}
+                                                <span class="badge bg-warning text-dark">WARNING</span>
+                                            {% else %}
+                                                <span class="badge bg-info">INFO</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if log.event_type == 'change_detected' %}
+                                                {% set changes = log.details.get('changes', {}) %}
+                                                {% set has_changes = changes.get('has_changes', False) %}
+                                                
+                                                {% if has_changes %}
+                                                    <div class="mb-2">
+                                                        <strong class="text-warning">⚠ Changes Detected</strong>
+                                                        <span class="badge bg-secondary ms-2">{{ log.details.get('action_taken', 'N/A') }}</span>
+                                                    </div>
+                                                    
+                                                    {% set rules = changes.get('rules_changed', []) %}
+                                                    {% set users = changes.get('users_changed', []) %}
+                                                    {% set interfaces = changes.get('interfaces_changed', []) %}
+                                                    {% set nat = changes.get('nat_rules_changed', []) %}
+                                                    {% set system = changes.get('system_settings_changed', []) %}
+                                                    
+                                                    <div class="small">
+                                                        {% if rules %}
+                                                            <div class="text-danger">
+                                                                <i class="bi bi-shield-exclamation"></i> 
+                                                                <strong>{{ rules|length }} Firewall Rule Change(s)</strong>
+                                                            </div>
+                                                        {% endif %}
+                                                        {% if users %}
+                                                            <div class="text-warning">
+                                                                <i class="bi bi-person"></i> 
+                                                                {{ users|length }} User Change(s)
+                                                            </div>
+                                                        {% endif %}
+                                                        {% if interfaces %}
+                                                            <div class="text-info">
+                                                                <i class="bi bi-ethernet"></i> 
+                                                                {{ interfaces|length }} Interface Change(s)
+                                                            </div>
+                                                        {% endif %}
+                                                        {% if nat %}
+                                                            <div class="text-warning">
+                                                                <i class="bi bi-arrow-left-right"></i> 
+                                                                {{ nat|length }} NAT Rule Change(s)
+                                                            </div>
+                                                        {% endif %}
+                                                        {% if system %}
+                                                            <div class="text-info">
+                                                                <i class="bi bi-gear"></i> 
+                                                                {{ system|length }} System Setting Change(s)
+                                                            </div>
+                                                        {% endif %}
+                                                        
+                                                        {% if not rules and not users and not interfaces and not nat and not system %}
+                                                            <div class="text-muted">
+                                                                <i class="bi bi-info-circle"></i> 
+                                                                Configuration changes detected - click "View Full Diff" for details
+                                                            </div>
+                                                        {% endif %}
+                                                    </div>
+                                                    
+                                                    <!-- Expandable details button -->
+                                                    <button class="btn btn-sm btn-outline-secondary mt-2" type="button" 
+                                                            data-bs-toggle="collapse" 
+                                                            data-bs-target="#details-{{ loop.index }}" 
+                                                            aria-expanded="false">
+                                                        <i class="bi bi-chevron-down"></i> Show Details
+                                                    </button>
+                                                    
+                                                    <!-- View Diff button - opens in new tab -->
+                                                    <a href="{% if firewall_id %}/fw/{{ firewall_id }}/diff-viewer{% else %}/diff-viewer{% endif %}" target="_blank" class="btn btn-sm btn-outline-info mt-2 ms-2">
+                                                        <i class="bi bi-file-diff"></i> View Full Diff
+                                                    </a>
+                                                    
+                                                    <!-- Collapsible details section -->
+                                                    <div class="collapse mt-2" id="details-{{ loop.index }}">
+                                                        <div class="card card-body bg-dark border-secondary small">
+                                                            {% if rules %}
+                                                                <div class="mb-3">
+                                                                    <strong class="text-danger">Firewall Rules:</strong>
+                                                                    <ul class="mb-0 mt-1">
+                                                                        {% for change in rules[:10] %}
+                                                                            <li>
+                                                                                {% if change.type == 'added' %}
+                                                                                    <span class="text-success">+ Added:</span>
+                                                                                {% elif change.type == 'removed' %}
+                                                                                    <span class="text-danger">- Removed:</span>
+                                                                                {% else %}
+                                                                                    <span class="text-warning">~ Modified:</span>
+                                                                                {% endif %}
+                                                                                
+                                                                                {% if change.get('descr') %}
+                                                                                    {{ change.descr }}
+                                                                                {% elif change.get('item') %}
+                                                                                    {{ change.item.get('descr', 'Rule') }}
+                                                                                    {% if change.item.get('source') and change.item.get('destination') %}
+                                                                                        ({{ change.item.get('source', {}).get('address', 'any') }} → 
+                                                                                         {{ change.item.get('destination', {}).get('address', 'any') }})
+                                                                                    {% endif %}
+                                                                                {% else %}
+                                                                                    <code class="text-muted">{{ change.content[:80] }}...</code>
+                                                                                {% endif %}
+                                                                            </li>
+                                                                        {% endfor %}
+                                                                        {% if rules|length > 10 %}
+                                                                            <li class="text-muted">... and {{ rules|length - 10 }} more</li>
+                                                                        {% endif %}
+                                                                    </ul>
+                                                                </div>
+                                                            {% endif %}
+                                                            
+                                                            {% if users %}
+                                                                <div class="mb-3">
+                                                                    <strong class="text-warning">Users:</strong>
+                                                                    <ul class="mb-0 mt-1">
+                                                                        {% for change in users[:5] %}
+                                                                            <li>
+                                                                                {% if change.type == 'added' %}
+                                                                                    <span class="text-success">+ Added:</span>
+                                                                                {% elif change.type == 'removed' %}
+                                                                                    <span class="text-danger">- Removed:</span>
+                                                                                {% else %}
+                                                                                    <span class="text-warning">~ Modified:</span>
+                                                                                {% endif %}
+                                                                                
+                                                                                {% if change.get('name') %}
+                                                                                    {{ change.name }}
+                                                                                {% elif change.get('item') %}
+                                                                                    {{ change.item.get('name', 'User') }}
+                                                                                {% else %}
+                                                                                    <code class="text-muted">{{ change.content[:60] }}...</code>
+                                                                                {% endif %}
+                                                                            </li>
+                                                                        {% endfor %}
+                                                                        {% if users|length > 5 %}
+                                                                            <li class="text-muted">... and {{ users|length - 5 }} more</li>
+                                                                        {% endif %}
+                                                                    </ul>
+                                                                </div>
+                                                            {% endif %}
+                                                            
+                                                            {% if interfaces %}
+                                                                <div class="mb-3">
+                                                                    <strong class="text-info">Interfaces:</strong>
+                                                                    <ul class="mb-0 mt-1">
+                                                                        {% for change in interfaces[:5] %}
+                                                                            <li>
+                                                                                {% if change.get('key') %}
+                                                                                    {{ change.key }}: 
+                                                                                    <span class="text-danger">{{ change.baseline_value }}</span> → 
+                                                                                    <span class="text-success">{{ change.current_value }}</span>
+                                                                                {% else %}
+                                                                                    {% if change.type == 'added' %}
+                                                                                        <span class="text-success">+ Added</span>
+                                                                                    {% elif change.type == 'removed' %}
+                                                                                        <span class="text-danger">- Removed</span>
+                                                                                    {% endif %}
+                                                                                    <code class="text-muted">{{ change.content[:60] }}...</code>
+                                                                                {% endif %}
+                                                                            </li>
+                                                                        {% endfor %}
+                                                                        {% if interfaces|length > 5 %}
+                                                                            <li class="text-muted">... and {{ interfaces|length - 5 }} more</li>
+                                                                        {% endif %}
+                                                                    </ul>
+                                                                </div>
+                                                            {% endif %}
+                                                            
+                                                            {% if nat %}
+                                                                <div class="mb-3">
+                                                                    <strong class="text-warning">NAT Rules:</strong>
+                                                                    <ul class="mb-0 mt-1">
+                                                                        {% for change in nat[:5] %}
+                                                                            <li>
+                                                                                {% if change.get('key') %}
+                                                                                    {{ change.key }}: Changed
+                                                                                {% else %}
+                                                                                    {% if change.type == 'added' %}
+                                                                                        <span class="text-success">+ Added</span>
+                                                                                    {% elif change.type == 'removed' %}
+                                                                                        <span class="text-danger">- Removed</span>
+                                                                                    {% endif %}
+                                                                                    <code class="text-muted">{{ change.content[:60] }}...</code>
+                                                                                {% endif %}
+                                                                            </li>
+                                                                        {% endfor %}
+                                                                        {% if nat|length > 5 %}
+                                                                            <li class="text-muted">... and {{ nat|length - 5 }} more</li>
+                                                                        {% endif %}
+                                                                    </ul>
+                                                                </div>
+                                                            {% endif %}
+                                                            
+                                                            {% if system %}
+                                                                <div>
+                                                                    <strong class="text-info">System Settings:</strong>
+                                                                    <ul class="mb-0 mt-1">
+                                                                        {% for change in system[:10] %}
+                                                                            <li>
+                                                                                {% if change.get('key') %}
+                                                                                    {{ change.key }}: Changed
+                                                                                {% else %}
+                                                                                    {% if change.type == 'added' %}
+                                                                                        <span class="text-success">+ Added:</span>
+                                                                                    {% elif change.type == 'removed' %}
+                                                                                        <span class="text-danger">- Removed:</span>
+                                                                                    {% endif %}
+                                                                                    
+                                                                                    {% if change.get('setting') %}
+                                                                                        <strong>{{ change.setting }}:</strong>
+                                                                                    {% endif %}
+                                                                                    
+                                                                                    {% if change.get('content') and (change.content.startswith('SSH:') or change.content.startswith('SSH Port:')) %}
+                                                                                        {{ change.content }}
+                                                                                    {% else %}
+                                                                                        <code class="text-muted">{{ change.content[:60] }}...</code>
+                                                                                    {% endif %}
+                                                                                {% endif %}
+                                                                            </li>
+                                                                        {% endfor %}
+                                                                        {% if system|length > 10 %}
+                                                                            <li class="text-muted">... and {{ system|length - 10 }} more</li>
+                                                                        {% endif %}
+                                                                    </ul>
+                                                                </div>
+                                                            {% endif %}
+                                                        </div>
+                                                    </div>
+                                                {% else %}
+                                                    <span class="text-success">
+                                                        <i class="bi bi-check-circle"></i> No changes detected
+                                                    </span>
+                                                    <span class="badge bg-secondary ms-2">{{ log.details.get('action_taken', 'N/A') }}</span>
+                                                {% endif %}
+                                            {% elif log.event_type == 'enforcement' %}
+                                                Success: {{ log.details.get('success', 'Unknown') }}
+                                            {% elif log.event_type == 'error' %}
+                                                {{ log.details.get('error_message', 'Unknown error') }}
+                                            {% elif log.event_type == 'baseline_update' %}
+                                                Label: {{ log.details.get('label', 'N/A') }}
+                                            {% else %}
+                                                {{ log.details }}
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="text-muted small mt-3">
+                        Showing {{ logs|length }} entries
+                    </div>
+                {% else %}
+                    <div class="text-center py-5">
+                        <i class="bi bi-inbox display-1 text-muted"></i>
+                        <p class="text-muted mt-3">No log entries found.</p>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

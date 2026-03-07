@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+
+{% block title %}Baselines - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1 class="mb-4">
+            <i class="bi bi-archive me-2"></i>
+            Baseline Management
+        </h1>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-list me-2"></i>Stored Baselines</span>
+                <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#captureBaselineModal">
+                    <i class="bi bi-camera me-1"></i> Capture New Baseline
+                </button>
+            </div>
+            <div class="card-body">
+                {% if baselines %}
+                    <div class="table-responsive">
+                        <table class="table table-dark table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Label</th>
+                                    <th>Comment</th>
+                                    <th>Timestamp</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for baseline in baselines %}
+                                    <tr>
+                                        <td>
+                                            <strong>{{ baseline.label }}</strong>
+                                            <br>
+                                            <code class="small text-muted">{{ baseline.baseline_id[:12] }}...</code>
+                                        </td>
+                                        <td>
+                                            {% if baseline.comment %}
+                                                <span class="text-muted small">{{ baseline.comment[:50] }}{% if baseline.comment|length > 50 %}...{% endif %}</span>
+                                            {% else %}
+                                                <span class="text-muted small fst-italic">No comment</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% set ts = baseline.timestamp %}
+                                            {% if ts and ts|length >= 16 %}
+                                                {{ ts[:10] }} {{ ts[11:16] }}
+                                            {% else %}
+                                                {{ ts }}
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if baseline.baseline_id == current_baseline_id %}
+                                                <span class="badge bg-success">
+                                                    <i class="bi bi-check-circle me-1"></i> ACTIVE
+                                                </span>
+                                            {% else %}
+                                                <span class="badge bg-secondary">Archived</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            <a href="{% if firewall_id %}/fw/{{ firewall_id }}{% endif %}/api/baseline/download/{{ baseline.baseline_id }}" 
+                                               class="btn btn-sm btn-outline-info" 
+                                               title="Download baseline">
+                                                <i class="bi bi-download"></i>
+                                            </a>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <div class="text-center py-5">
+                        <i class="bi bi-inbox display-1 text-muted"></i>
+                        <p class="text-muted mt-3">No baselines found. Capture your first baseline to get started.</p>
+                        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#captureBaselineModal">
+                            <i class="bi bi-camera me-1"></i> Capture Baseline
+                        </button>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Capture Baseline Modal -->
+<div class="modal fade" id="captureBaselineModal" tabindex="-1" aria-labelledby="captureBaselineModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title" id="captureBaselineModalLabel">
+                    <i class="bi bi-camera me-2"></i>
+                    Capture New Baseline
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="captureForm">
+                    <p class="text-muted mb-3">
+                        This will capture the current PFSense configuration as a new baseline.
+                    </p>
+                    <form id="baselineForm">
+                        <div class="mb-3">
+                            <label for="baselineLabel" class="form-label">Baseline Label <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="baselineLabel" 
+                                   placeholder="e.g., pre-update-backup" required>
+                            <small class="text-muted">A descriptive name for this baseline</small>
+                        </div>
+                        <div class="mb-3">
+                            <label for="baselineComment" class="form-label">Comment <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="baselineComment" rows="3" 
+                                      placeholder="Describe why this baseline is being captured..." required></textarea>
+                            <small class="text-muted">Required: Explain the purpose of this baseline</small>
+                        </div>
+                    </form>
+                </div>
+                <div id="captureProgress" style="display: none;" class="text-center">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-2">Capturing baseline configuration...</p>
+                </div>
+                <div id="captureResult" style="display: none;">
+                    <div id="captureResultIcon" class="text-center mb-3"></div>
+                    <div id="captureResultMessage"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="captureCancelBtn">
+                    <i class="bi bi-x-circle me-1"></i> Cancel
+                </button>
+                <button type="button" class="btn btn-primary" id="captureConfirmBtn" onclick="captureBaseline()">
+                    <i class="bi bi-camera me-1"></i> Capture Baseline
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Override fetch to automatically prefix API calls with the firewall scope
+    const _baselineOriginalFetch = window.fetch;
+    (function() {
+        const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+        if (apiPrefix) {
+            window.fetch = function(url, options) {
+                if (typeof url === 'string' && url.startsWith('/api/')) {
+                    url = apiPrefix + url;
+                }
+                return _baselineOriginalFetch.call(this, url, options);
+            };
+        }
+    })();
+
+    // Poll a task until it completes or fails
+    function pollTaskResult(taskId, onComplete, onError, interval) {
+        interval = interval || 1500;
+        const poll = setInterval(() => {
+            _baselineOriginalFetch('/api/tasks/' + taskId)
+                .then(r => r.json())
+                .then(task => {
+                    if (task.status === 'completed') {
+                        clearInterval(poll);
+                        onComplete(task.result || {});
+                    } else if (task.status === 'failed') {
+                        clearInterval(poll);
+                        onError(task.error || 'Unknown error');
+                    }
+                })
+                .catch(() => {
+                    clearInterval(poll);
+                    onError('Lost connection while waiting for result');
+                });
+        }, interval);
+    }
+
+    function captureBaseline() {
+        const label = document.getElementById('baselineLabel').value.trim();
+        const comment = document.getElementById('baselineComment').value.trim();
+        
+        if (!label) {
+            document.getElementById('baselineLabel').classList.add('is-invalid');
+            return;
+        }
+        document.getElementById('baselineLabel').classList.remove('is-invalid');
+        
+        if (!comment) {
+            document.getElementById('baselineComment').classList.add('is-invalid');
+            return;
+        }
+        document.getElementById('baselineComment').classList.remove('is-invalid');
+        
+        // Generate label with timestamp
+        const now = new Date();
+        const timestamp = now.toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+        const fullLabel = `${label}-${timestamp}`;
+        
+        // Show progress
+        document.getElementById('captureForm').style.display = 'none';
+        document.getElementById('captureProgress').style.display = 'block';
+        document.getElementById('captureConfirmBtn').style.display = 'none';
+        document.getElementById('captureCancelBtn').style.display = 'none';
+        
+        fetch('/api/baseline/capture', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                label: fullLabel,
+                comment: comment
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.task_id) {
+                // Non-blocking: poll for result
+                pollTaskResult(data.task_id, function(result) {
+                    document.getElementById('captureProgress').style.display = 'none';
+                    document.getElementById('captureResult').style.display = 'block';
+                    const iconDiv = document.getElementById('captureResultIcon');
+                    const messageDiv = document.getElementById('captureResultMessage');
+
+                    if (result.success) {
+                        iconDiv.innerHTML = '<i class="bi bi-check-circle display-1 text-success"></i>';
+                        messageDiv.innerHTML = `
+                            <div class="alert alert-success"><strong>✓ Baseline Captured Successfully!</strong></div>
+                            <p><strong>Label:</strong> ${result.label || fullLabel}</p>
+                            <p><strong>ID:</strong> <code>${(result.baseline_id || '').substring(0, 16)}...</code></p>
+                        `;
+                        setTimeout(() => location.reload(), 2000);
+                    } else {
+                        iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                        messageDiv.innerHTML = `
+                            <div class="alert alert-danger"><strong>✗ Capture Failed</strong></div>
+                            <p>${result.error || 'Unknown error'}</p>
+                        `;
+                        document.getElementById('captureCancelBtn').style.display = 'inline-block';
+                        document.getElementById('captureCancelBtn').textContent = 'Close';
+                    }
+                }, function(errorMsg) {
+                    document.getElementById('captureProgress').style.display = 'none';
+                    document.getElementById('captureResult').style.display = 'block';
+                    document.getElementById('captureResultIcon').innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                    document.getElementById('captureResultMessage').innerHTML = `
+                        <div class="alert alert-danger"><strong>✗ Capture Failed</strong></div>
+                        <p>${errorMsg}</p>
+                    `;
+                    document.getElementById('captureCancelBtn').style.display = 'inline-block';
+                    document.getElementById('captureCancelBtn').textContent = 'Close';
+                });
+            } else if (data.success !== undefined) {
+                // Legacy synchronous response (fallback)
+                document.getElementById('captureProgress').style.display = 'none';
+                document.getElementById('captureResult').style.display = 'block';
+                const iconDiv = document.getElementById('captureResultIcon');
+                const messageDiv = document.getElementById('captureResultMessage');
+                if (data.success) {
+                    iconDiv.innerHTML = '<i class="bi bi-check-circle display-1 text-success"></i>';
+                    messageDiv.innerHTML = `
+                        <div class="alert alert-success"><strong>✓ Baseline Captured Successfully!</strong></div>
+                        <p><strong>Label:</strong> ${data.label}</p>
+                        <p><strong>ID:</strong> <code>${data.baseline_id.substring(0, 16)}...</code></p>
+                    `;
+                    setTimeout(() => location.reload(), 2000);
+                } else {
+                    iconDiv.innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+                    messageDiv.innerHTML = `
+                        <div class="alert alert-danger"><strong>✗ Capture Failed</strong></div>
+                        <p>${data.error}</p>
+                    `;
+                    document.getElementById('captureCancelBtn').style.display = 'inline-block';
+                    document.getElementById('captureCancelBtn').textContent = 'Close';
+                }
+            } else {
+                throw new Error(data.error || 'Unexpected response');
+            }
+        })
+        .catch(error => {
+            document.getElementById('captureProgress').style.display = 'none';
+            document.getElementById('captureResult').style.display = 'block';
+            document.getElementById('captureResultIcon').innerHTML = '<i class="bi bi-x-circle display-1 text-danger"></i>';
+            document.getElementById('captureResultMessage').innerHTML = `
+                <div class="alert alert-danger"><strong>✗ Error</strong></div>
+                <p>${error}</p>
+            `;
+            document.getElementById('captureCancelBtn').style.display = 'inline-block';
+            document.getElementById('captureCancelBtn').textContent = 'Close';
+        });
+    }
+    
+    // Reset modal when closed
+    document.getElementById('captureBaselineModal').addEventListener('hidden.bs.modal', function () {
+        document.getElementById('captureForm').style.display = 'block';
+        document.getElementById('captureProgress').style.display = 'none';
+        document.getElementById('captureResult').style.display = 'none';
+        document.getElementById('captureConfirmBtn').style.display = 'inline-block';
+        document.getElementById('captureCancelBtn').style.display = 'inline-block';
+        document.getElementById('captureCancelBtn').textContent = 'Cancel';
+        document.getElementById('baselineLabel').value = '';
+        document.getElementById('baselineComment').value = '';
+        document.getElementById('baselineLabel').classList.remove('is-invalid');
+        document.getElementById('baselineComment').classList.remove('is-invalid');
+    });
+</script>
+{% endblock %}

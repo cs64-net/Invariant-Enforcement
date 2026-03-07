@@ -1,0 +1,208 @@
+<!-- Overview -->
+<div class="card mb-4" id="overview">
+    <div class="card-header bg-primary"><i class="bi bi-info-circle me-2"></i>Overview</div>
+    <div class="card-body">
+        <p>Invariant Enforcement detects and remediates unauthorized changes to your pfSense firewall configuration.</p>
+        <ul>
+            <li><strong>Detect drift:</strong> Compare live config against a known-good baseline</li>
+            <li><strong>Auto-remediate:</strong> Automatically restore baseline when changes detected</li>
+            <li><strong>Monitor sessions:</strong> Track SSH and Web GUI access with real-time alerts</li>
+            <li><strong>Audit trail:</strong> Complete history of all detected sessions</li>
+        </ul>
+    </div>
+</div>
+
+<!-- Getting Started -->
+<div class="card mb-4" id="getting-started">
+    <div class="card-header bg-success"><i class="bi bi-rocket-takeoff me-2"></i>Getting Started</div>
+    <div class="card-body">
+        <h6>1. Configure Connection</h6>
+        <p>Enter your pfSense host URL, username, and password in Settings → Connection.</p>
+        <h6>2. Capture Baseline</h6>
+        <p>Go to Baselines and click "Capture New Baseline" to save your current configuration.</p>
+        <h6>3. Start Monitoring</h6>
+        <p>From the Dashboard, click "Start Monitoring" to begin scanning for changes.</p>
+        <h6>4. Enable Enforcement (Optional)</h6>
+        <p>Enable enforcement in Settings → Enforcement to automatically restore the baseline when drift is detected.</p>
+    </div>
+</div>
+
+<!-- Dashboard -->
+<div class="card mb-4" id="dashboard">
+    <div class="card-header bg-info"><i class="bi bi-speedometer2 me-2"></i>Dashboard</div>
+    <div class="card-body">
+        <h6>Status Cards</h6>
+        <ul>
+            <li><strong>Monitoring Status:</strong> Running or stopped</li>
+            <li><strong>Enforcement Mode:</strong> Enabled or disabled</li>
+            <li><strong>Baseline Status:</strong> Matches or drift detected</li>
+            <li><strong>HTTP/SSH Status:</strong> Connectivity to firewall</li>
+        </ul>
+        <h6>Quick Actions</h6>
+        <ul>
+            <li><strong>Scan Now:</strong> Manually trigger a configuration scan</li>
+            <li><strong>Revert to Baseline:</strong> Manually restore baseline configuration</li>
+            <li><strong>Enable/Disable Enforcement:</strong> Toggle automatic remediation</li>
+            <li><strong>Start/Stop Monitoring:</strong> Control the monitoring loop</li>
+        </ul>
+        <h6>Recent Activity</h6>
+        <p>Shows the last 5 scan results and enforcement actions with timestamps.</p>
+    </div>
+</div>
+
+<!-- Baselines -->
+<div class="card mb-4" id="baselines">
+    <div class="card-header bg-warning text-dark"><i class="bi bi-archive me-2"></i>Baselines</div>
+    <div class="card-body">
+        <p>Baselines are snapshots of your pfSense configuration used as the reference point for drift detection.</p>
+        <h6>Capturing</h6>
+        <p>Click "Capture New Baseline" to save the current configuration. Add a label for reference.</p>
+        <h6>Managing</h6>
+        <ul>
+            <li><strong>Set as Active:</strong> Choose which baseline to compare against</li>
+            <li><strong>Download:</strong> Export baseline as XML</li>
+            <li><strong>Compare:</strong> View differences between two baselines</li>
+        </ul>
+        <div class="alert alert-warning mb-0">
+            <i class="bi bi-exclamation-triangle me-2"></i>
+            <strong>Important:</strong> Verify your baseline is clean before enabling enforcement.
+        </div>
+    </div>
+</div>
+
+<!-- Monitoring -->
+<div class="card mb-4" id="monitoring">
+    <div class="card-header bg-secondary"><i class="bi bi-eye me-2"></i>Monitoring</div>
+    <div class="card-body">
+        <p>Monitoring periodically compares the live configuration against your baseline.</p>
+        <h6>Configuration</h6>
+        <ul>
+            <li><strong>Scan Frequency:</strong> How often to check for changes (default: 60 seconds)</li>
+            <li><strong>Sound Alerts:</strong> Audio notification when drift detected (Settings → Advanced)</li>
+        </ul>
+        <h6>What Gets Scanned</h6>
+        <p>The full pfSense XML configuration, excluding timestamps and revision history.</p>
+        <h6>Drift Notification</h6>
+        <p>When drift is detected, a popup notification appears. You can dismiss it or set "Don't remind me for 5 minutes".</p>
+    </div>
+</div>
+
+<!-- Enforcement -->
+<div class="card mb-4" id="enforcement">
+    <div class="card-header bg-danger"><i class="bi bi-shield-check me-2"></i>Enforcement</div>
+    <div class="card-body">
+        <p>Enforcement automatically restores the baseline when drift is detected.</p>
+        <h6>Requirements</h6>
+        <ul>
+            <li>Monitoring must be enabled</li>
+            <li>SSH must be enabled on pfSense (System → Advanced → Admin Access)</li>
+            <li>SSH credentials configured (defaults to web credentials)</li>
+        </ul>
+        <h6>Methods</h6>
+        <ul>
+            <li><strong>SSH (Recommended):</strong> Uploads config via SSH and triggers reload</li>
+            <li><strong>API:</strong> Uses pfSense-api package (requires installation)</li>
+        </ul>
+        <h6>SSH Configuration</h6>
+        <p>Configure in Settings → Enforcement. Supports password or key-based authentication (RSA, ECDSA, Ed25519).</p>
+        <div class="alert alert-danger mb-0">
+            <i class="bi bi-exclamation-octagon me-2"></i>
+            <strong>Warning:</strong> Enforcement will overwrite the current configuration. Ensure your baseline is correct.
+        </div>
+    </div>
+</div>
+
+<!-- Active Sessions -->
+<div class="card mb-4" id="sessions">
+    <div class="card-header" style="background-color: #6f42c1;"><i class="bi bi-person-badge me-2"></i>Active Sessions</div>
+    <div class="card-body">
+        <p>Monitor SSH and Web GUI sessions on your firewall with real-time alerts and IP management.</p>
+        <h6>Features</h6>
+        <ul>
+            <li><strong>Real-time Detection:</strong> Detects active SSH and Web GUI sessions</li>
+            <li><strong>Alerts:</strong> Visual and audio notifications for new sessions</li>
+            <li><strong>IP Management:</strong> Maintain trusted and blocked IP lists</li>
+            <li><strong>Session Audit:</strong> Complete history of all detected sessions</li>
+        </ul>
+        <h6>Configuration</h6>
+        <p>Configure in Settings → Session Monitoring:</p>
+        <ul>
+            <li><strong>Enable/Disable:</strong> Toggle session monitoring</li>
+            <li><strong>Frequency:</strong> How often to check for sessions (default: 60 seconds)</li>
+            <li><strong>Tool IP:</strong> Your monitoring tool's IP (to exclude from alerts)</li>
+            <li><strong>Sound Alerts:</strong> Audio notification for new sessions</li>
+            <li><strong>Trusted IPs:</strong> List of IPs that won't trigger alerts (one per line)</li>
+        </ul>
+        <h6>Dashboard Widget</h6>
+        <p>The Active Sessions widget shows:</p>
+        <ul>
+            <li>Current SSH and Web sessions</li>
+            <li>Session history with pagination</li>
+            <li>Link to complete Session Audit page</li>
+        </ul>
+        <h6>Session Audit Page</h6>
+        <p>View complete history of all detected sessions with filtering:</p>
+        <ul>
+            <li><strong>Filter by Type:</strong> SSH or Web GUI</li>
+            <li><strong>Filter by IP:</strong> Search for specific IP addresses</li>
+            <li><strong>Pagination:</strong> Browse through historical data</li>
+        </ul>
+        <div class="alert alert-info mb-0">
+            <i class="bi bi-lightbulb me-2"></i>
+            <strong>Tip:</strong> Sessions are recorded backend and persist even if you're not on the dashboard.
+        </div>
+    </div>
+</div>
+
+<!-- Settings -->
+<div class="card mb-4" id="settings">
+    <div class="card-header bg-secondary"><i class="bi bi-gear me-2"></i>Settings</div>
+    <div class="card-body">
+        <h6>Connection</h6>
+        <p>Configure pfSense host URL and credentials. Test connection before saving.</p>
+        <h6>Monitoring</h6>
+        <p>Set scan frequency and start/stop monitoring.</p>
+        <h6>Enforcement</h6>
+        <p>Enable enforcement, set frequency, and configure SSH/API method.</p>
+        <h6>Syslog</h6>
+        <p>Send logs to a remote syslog server for centralized logging.</p>
+        <h6>Session Monitoring</h6>
+        <p>Configure session detection, alerts, and IP management.</p>
+        <h6>Advanced</h6>
+        <ul><li><strong>Sound Alerts:</strong> Enable audio for drift and remediation</li></ul>
+    </div>
+</div>
+
+<!-- Troubleshooting -->
+<div class="card mb-4" id="troubleshooting">
+    <div class="card-header bg-warning text-dark"><i class="bi bi-wrench me-2"></i>Troubleshooting</div>
+    <div class="card-body">
+        <h6>Connection Issues</h6>
+        <ul>
+            <li>Verify pfSense URL is correct (include http:// or https://)</li>
+            <li>Check credentials are correct</li>
+            <li>Ensure firewall is reachable from this host</li>
+        </ul>
+        <h6>Enforcement Fails</h6>
+        <ul>
+            <li>Ensure SSH is enabled on pfSense</li>
+            <li>Verify SSH credentials</li>
+            <li>Check SSH port (default 22)</li>
+            <li>Test SSH connection in Settings</li>
+        </ul>
+        <h6>Sessions Not Detected</h6>
+        <ul>
+            <li>Verify session monitoring is enabled</li>
+            <li>Check SSH connection to firewall</li>
+            <li>Verify monitoring frequency is reasonable</li>
+        </ul>
+        <h6>Sound Alerts Not Working</h6>
+        <ul>
+            <li>Verify sound alerts are enabled in Settings</li>
+            <li>Check browser permissions for audio</li>
+            <li>Ensure sound files exist in /sounds/ directory</li>
+        </ul>
+        <h6>False Drift Detection</h6>
+        <p>Some changes (timestamps, revisions) are filtered. If unexpected drift appears, capture a new baseline after making legitimate changes.</p>
+    </div>
+</div>

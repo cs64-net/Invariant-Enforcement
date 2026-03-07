@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+
+{% block title %}Session Audit - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <h1 class="mb-0">
+            <i class="bi bi-clock-history me-2"></i>Session Audit Log
+        </h1>
+        <small class="text-muted">Complete history of all detected SSH and Web GUI sessions</small>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-funnel me-2"></i>Filters
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">Session Type</label>
+                        <select class="form-select" id="filterType" onchange="applyFilters()">
+                            <option value="">All Types</option>
+                            <option value="ssh">SSH</option>
+                            <option value="web">Web GUI</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">IP Address</label>
+                        <input type="text" class="form-control" id="filterIP" placeholder="e.g., 192.168.1.100" onkeyup="applyFilters()">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">Entries Per Page</label>
+                        <select class="form-select" id="limitSelect" onchange="applyFilters()">
+                            <option value="50">50</option>
+                            <option value="100" selected>100</option>
+                            <option value="250">250</option>
+                            <option value="500">500</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">&nbsp;</label>
+                        <button class="btn btn-primary w-100" onclick="applyFilters()">
+                            <i class="bi bi-search me-1"></i>Search
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Results -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>
+                    <i class="bi bi-table me-2"></i>Session Records
+                </span>
+                <span id="resultCount" class="badge bg-info">Loading...</span>
+            </div>
+            <div class="card-body">
+                <div id="auditTableContainer">
+                    <div class="text-center py-4">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <p class="mt-2">Loading session audit log...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div class="row mt-4">
+    <div class="col-12">
+        <nav aria-label="Page navigation">
+            <ul class="pagination justify-content-center">
+                <li class="page-item" id="prevBtn">
+                    <a class="page-link" href="#" onclick="previousPage(); return false;">
+                        <i class="bi bi-chevron-left me-1"></i>Previous
+                    </a>
+                </li>
+                <li class="page-item active">
+                    <span class="page-link" id="pageInfo">Page 1</span>
+                </li>
+                <li class="page-item" id="nextBtn">
+                    <a class="page-link" href="#" onclick="nextPage(); return false;">
+                        Next<i class="bi bi-chevron-right ms-1"></i>
+                    </a>
+                </li>
+            </ul>
+        </nav>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Override fetch to automatically prefix API calls with the firewall scope
+    (function() {
+        const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+        if (apiPrefix) {
+            const _originalFetch = window.fetch;
+            window.fetch = function(url, options) {
+                if (typeof url === 'string' && url.startsWith('/api/')) {
+                    url = apiPrefix + url;
+                }
+                return _originalFetch.call(this, url, options);
+            };
+        }
+    })();
+
+    let currentOffset = 0;
+    let currentLimit = 100;
+    let totalCount = 0;
+    
+    function applyFilters() {
+        currentOffset = 0;  // Reset to first page
+        loadAuditLog();
+    }
+    
+    function loadAuditLog() {
+        const sessionType = document.getElementById('filterType').value;
+        const ip = document.getElementById('filterIP').value.trim();
+        const limit = document.getElementById('limitSelect').value;
+        currentLimit = parseInt(limit);
+        
+        // Build query string
+        let query = `/api/sessions/audit?limit=${currentLimit}&offset=${currentOffset}`;
+        if (sessionType) query += `&session_type=${sessionType}`;
+        if (ip) query += `&ip=${encodeURIComponent(ip)}`;
+        
+        fetch(query)
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    totalCount = data.total_count;
+                    renderAuditTable(data.entries);
+                    updatePagination();
+                } else {
+                    document.getElementById('auditTableContainer').innerHTML = `
+                        <div class="alert alert-danger">
+                            <i class="bi bi-exclamation-triangle me-2"></i>
+                            Error loading audit log: ${data.error}
+                        </div>
+                    `;
+                }
+            })
+            .catch(err => {
+                document.getElementById('auditTableContainer').innerHTML = `
+                    <div class="alert alert-danger">
+                        <i class="bi bi-exclamation-triangle me-2"></i>
+                        Error: ${err.message}
+                    </div>
+                `;
+            });
+    }
+    
+    function renderAuditTable(entries) {
+        if (entries.length === 0) {
+            document.getElementById('auditTableContainer').innerHTML = `
+                <div class="text-center py-4 text-muted">
+                    <i class="bi bi-inbox display-4 mb-3"></i>
+                    <p>No sessions found matching the filters</p>
+                </div>
+            `;
+            return;
+        }
+        
+        let html = `
+            <div class="table-responsive">
+                <table class="table table-dark table-striped table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Type</th>
+                            <th>User</th>
+                            <th>IP Address</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+        
+        entries.forEach(entry => {
+            const timestamp = new Date(entry.timestamp).toLocaleString();
+            const type = entry.type === 'ssh' 
+                ? '<span class="badge bg-primary">SSH</span>' 
+                : '<span class="badge bg-info">Web</span>';
+            
+            let details = '';
+            if (entry.type === 'ssh') {
+                details = `<small class="text-muted">${entry.source} • ${entry.tty}</small>`;
+            } else {
+                details = `<small class="text-muted">${entry.source} • Port ${entry.port}</small>`;
+            }
+            
+            html += `
+                <tr>
+                    <td><small>${timestamp}</small></td>
+                    <td>${type}</td>
+                    <td><code>${entry.user}</code></td>
+                    <td><code>${entry.ip}</code></td>
+                    <td>${details}</td>
+                </tr>
+            `;
+        });
+        
+        html += `
+                    </tbody>
+                </table>
+            </div>
+        `;
+        
+        document.getElementById('auditTableContainer').innerHTML = html;
+        document.getElementById('resultCount').textContent = `${totalCount} total`;
+    }
+    
+    function updatePagination() {
+        const totalPages = Math.ceil(totalCount / currentLimit);
+        const currentPage = Math.floor(currentOffset / currentLimit) + 1;
+        
+        document.getElementById('pageInfo').textContent = `Page ${currentPage} of ${totalPages}`;
+        
+        // Update Previous button
+        const prevBtn = document.getElementById('prevBtn');
+        if (currentOffset === 0) {
+            prevBtn.classList.add('disabled');
+        } else {
+            prevBtn.classList.remove('disabled');
+        }
+        
+        // Update Next button
+        const nextBtn = document.getElementById('nextBtn');
+        if (currentOffset + currentLimit >= totalCount) {
+            nextBtn.classList.add('disabled');
+        } else {
+            nextBtn.classList.remove('disabled');
+        }
+    }
+    
+    function previousPage() {
+        if (currentOffset > 0) {
+            currentOffset -= currentLimit;
+            loadAuditLog();
+        }
+    }
+    
+    function nextPage() {
+        if (currentOffset + currentLimit < totalCount) {
+            currentOffset += currentLimit;
+            loadAuditLog();
+        }
+    }
+    
+    // Load on page load
+    loadAuditLog();
+</script>
+{% endblock %}

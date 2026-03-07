@@ -1,0 +1,113 @@
+{% extends "base_central.html" %}
+
+{% block title %}Settings - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+    <div class="col-12">
+        <h1 class="mb-3"><i class="bi bi-gear me-2"></i>Settings</h1>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-8 col-lg-6">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-cpu me-2"></i>Concurrency Settings</div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="settMaxWorkers" class="form-label">Max Worker Threads <small class="text-muted">(1–32)</small></label>
+                    <input type="number" class="form-control" id="settMaxWorkers" min="1" max="32" value="4">
+                    <small class="text-muted">Number of concurrent task execution threads</small>
+                </div>
+                <div class="mb-3">
+                    <label for="settMaxQueueSize" class="form-label">Max Queue Size <small class="text-muted">(10–1000)</small></label>
+                    <input type="number" class="form-control" id="settMaxQueueSize" min="10" max="1000" value="100">
+                    <small class="text-muted">Maximum number of tasks that can be queued</small>
+                </div>
+                <div class="mb-3">
+                    <label for="settTaskTimeout" class="form-label">Task Timeout (seconds) <small class="text-muted">(30–3600)</small></label>
+                    <input type="number" class="form-control" id="settTaskTimeout" min="30" max="3600" value="300">
+                    <small class="text-muted">Maximum time a single task can run before being killed</small>
+                </div>
+                <div class="mb-3">
+                    <label for="settMaxTaskHistory" class="form-label">Max Task History <small class="text-muted">(100–10000)</small></label>
+                    <input type="number" class="form-control" id="settMaxTaskHistory" min="100" max="10000" value="3000">
+                    <small class="text-muted">Maximum completed tasks to keep before auto-trimming oldest entries</small>
+                </div>
+                <div id="settingsResult" class="mb-3"></div>
+                <button class="btn btn-primary" id="saveSettingsBtn" onclick="saveConcurrencySettings()">
+                    <i class="bi bi-save me-1"></i>Save Settings
+                </button>
+            </div>
+        </div>
+        <div class="card mt-3">
+            <div class="card-header"><i class="bi bi-heart-pulse me-2"></i>Health Checks</div>
+            <div class="card-body">
+                <div class="mb-3 form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="settStatusCheck">
+                    <label class="form-check-label" for="settStatusCheck">
+                        Enable Live Status Check
+                        <span class="text-muted ms-1" data-bs-toggle="tooltip" data-bs-placement="right"
+                              title="When enabled, the firewalls page tests a live connection to each firewall on every page load. This can overwhelm your firewalls if many users access the web interface at the same time. The background SSH/HTTP health checks are not affected by this setting.">
+                            <i class="bi bi-question-circle"></i>
+                        </span>
+                    </label>
+                    <br><small class="text-muted">Tests a live connection to each firewall when the dashboard loads (off by default)</small>
+                </div>
+                <div id="healthCheckGlobalResult" class="mb-3"></div>
+                <button class="btn btn-primary" id="saveHealthCheckGlobalBtn" onclick="saveHealthCheckGlobalSettings()">
+                    <i class="bi bi-save me-1"></i>Save Health Check Settings
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function loadConcurrencySettings() {
+    fetch('/api/settings/concurrency').then(r => r.json()).then(data => {
+        if (!data.error) {
+            document.getElementById('settMaxWorkers').value = data.max_workers;
+            document.getElementById('settMaxQueueSize').value = data.max_queue_size;
+            document.getElementById('settTaskTimeout').value = data.task_timeout;
+            document.getElementById('settMaxTaskHistory').value = data.max_task_history;
+        }
+    }).catch(() => {});
+    fetch('/api/global-settings').then(r => r.json()).then(data => {
+        document.getElementById('settStatusCheck').checked = !!data.status_check_enabled;
+    }).catch(() => {});
+}
+
+function saveConcurrencySettings() {
+    const btn = document.getElementById('saveSettingsBtn');
+    const result = document.getElementById('settingsResult');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...'; result.innerHTML = '';
+    fetch('/api/settings/concurrency', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ max_workers: parseInt(document.getElementById('settMaxWorkers').value), max_queue_size: parseInt(document.getElementById('settMaxQueueSize').value), task_timeout: parseInt(document.getElementById('settTaskTimeout').value), max_task_history: parseInt(document.getElementById('settMaxTaskHistory').value) })
+    }).then(r => r.json()).then(data => {
+        result.innerHTML = data.success ? '<div class="alert alert-success mb-0"><i class="bi bi-check-circle me-2"></i>Settings saved. Worker pool resized live.</div>' : '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + (data.error || 'Unknown error') + '</div>';
+        btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Settings';
+    }).catch(err => { result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Settings'; });
+}
+
+function saveHealthCheckGlobalSettings() {
+    const btn = document.getElementById('saveHealthCheckGlobalBtn');
+    const result = document.getElementById('healthCheckGlobalResult');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...'; result.innerHTML = '';
+    fetch('/api/global-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status_check_enabled: document.getElementById('settStatusCheck').checked })
+    }).then(r => r.json()).then(data => {
+        result.innerHTML = data.success ? '<div class="alert alert-success mb-0"><i class="bi bi-check-circle me-2"></i>Health check settings saved.</div>' : '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + (data.error || 'Unknown error') + '</div>';
+        btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Health Check Settings';
+    }).catch(err => { result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Health Check Settings'; });
+}
+
+// Load settings on page load
+loadConcurrencySettings();
+
+// Initialize Bootstrap tooltips
+document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el));
+</script>
+{% endblock %}

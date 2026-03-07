@@ -1,0 +1,1209 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <h1 class="mb-0">
+            <i class="bi bi-gear me-2"></i>Settings
+        </h1>
+    </div>
+</div>
+
+{% if not settings %}
+<div class="alert alert-warning">
+    <i class="bi bi-exclamation-triangle me-2"></i>
+    Settings not loaded. Please initialize the application first.
+</div>
+{% else %}
+
+{% if not status %}
+<div class="alert alert-warning d-flex align-items-center mb-4" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+    <div>
+        <strong>pfSense connection unavailable.</strong> You can still view and update your settings below.
+    </div>
+</div>
+{% endif %}
+
+<!-- Tab Navigation -->
+<ul class="nav nav-tabs mb-4" id="settingsTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="connection-tab" data-bs-toggle="tab" data-bs-target="#connection" type="button" role="tab">
+            <i class="bi bi-hdd-network me-1"></i>Connection
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="monitoring-tab" data-bs-toggle="tab" data-bs-target="#monitoring" type="button" role="tab">
+            <i class="bi bi-search me-1"></i>Monitoring
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="enforcement-tab" data-bs-toggle="tab" data-bs-target="#enforcement" type="button" role="tab">
+            <i class="bi bi-shield-check me-1"></i>Enforcement
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="syslog-tab" data-bs-toggle="tab" data-bs-target="#syslog" type="button" role="tab">
+            <i class="bi bi-broadcast me-1"></i>Syslog
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="session-tab" data-bs-toggle="tab" data-bs-target="#session" type="button" role="tab">
+            <i class="bi bi-person-badge me-1"></i>Session Enforcement
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="advanced-tab" data-bs-toggle="tab" data-bs-target="#advanced" type="button" role="tab">
+            <i class="bi bi-sliders me-1"></i>Advanced
+        </button>
+    </li>
+</ul>
+
+<!-- Tab Content -->
+<div class="tab-content" id="settingsTabContent">
+
+    <!-- Connection Tab -->
+    <div class="tab-pane fade show active" id="connection" role="tabpanel">
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header">
+                        <i class="bi bi-hdd-network me-2"></i>PFSense Connection
+                    </div>
+                    <div class="card-body">
+                        <form method="post" action="{{ url_for('fw.fw_update_pfsense_connection', fw_id=firewall_id) if firewall_id else '/settings/connection' }}">
+                            <div class="row">
+                                <div class="col-md-12 mb-3">
+                                    <label for="pfsense_host" class="form-label fw-bold">
+                                        <i class="bi bi-globe me-1"></i>PFSense Host
+                                    </label>
+                                    <input type="text" class="form-control" id="pfsense_host" 
+                                           name="pfsense_host" value="{{ settings.pfsense_host }}" 
+                                           placeholder="http://192.168.1.1" required>
+                                    <small class="text-muted">URL or IP address of your PFSense firewall</small>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label for="pfsense_username" class="form-label fw-bold">
+                                        <i class="bi bi-person me-1"></i>Username
+                                    </label>
+                                    <input type="text" class="form-control" id="pfsense_username" 
+                                           name="pfsense_username" value="{{ settings.pfsense_username }}" 
+                                           placeholder="admin" required>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="pfsense_password" class="form-label fw-bold">
+                                        <i class="bi bi-key me-1"></i>Password
+                                    </label>
+                                    <input type="password" class="form-control" id="pfsense_password" 
+                                           name="pfsense_password" placeholder="Leave blank to keep current">
+                                </div>
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="bi bi-save me-1"></i>Save
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" onclick="testPfsenseConnection()">
+                                    <i class="bi bi-plug me-1"></i>Test
+                                </button>
+                                <span id="pfsense_test_result" class="ms-2"></span>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card">
+                    <div class="card-header"><i class="bi bi-info-circle me-2"></i>Current Status</div>
+                    <div class="card-body">
+                        <table class="table table-dark table-sm mb-0">
+                            <tr><th>Host:</th><td>{{ settings.pfsense_host }}</td></tr>
+                            <tr><th>User:</th><td>{{ settings.pfsense_username }}</td></tr>
+                            <tr><th>Baseline:</th><td><code>{{ settings.baseline_id[:12] if settings.baseline_id else 'N/A' }}...</code></td></tr>
+                            <tr>
+                                <th>Connection:</th>
+                                <td>
+                                    {% if status %}
+                                    <span class="text-success"><i class="bi bi-check-circle me-1"></i>Connected</span>
+                                    {% else %}
+                                    <span class="text-warning"><i class="bi bi-exclamation-circle me-1"></i>Unavailable</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Monitoring Tab -->
+    <div class="tab-pane fade" id="monitoring" role="tabpanel">
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <i class="bi bi-activity me-2"></i>Monitoring Status
+                    </div>
+                    <div class="card-body">
+                        {% if status is none %}
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <span class="fw-bold">Status:</span>
+                            <span class="badge fs-6 bg-warning text-dark">UNAVAILABLE</span>
+                        </div>
+                        <p class="text-muted small mb-0">
+                            <i class="bi bi-info-circle me-1"></i>pfSense connection is unavailable. Fix your connection settings to enable monitoring.
+                        </p>
+                        {% else %}
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <span class="fw-bold">Status:</span>
+                            <span id="monitoringStatus" class="badge fs-6 {{ 'bg-success' if status and status.running else 'bg-secondary' }}">
+                                {{ 'RUNNING' if status and status.running else 'STOPPED' }}
+                            </span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-success" id="startMonitoringBtn" onclick="startMonitoring()" 
+                                    {% if status and status.running %}style="display: none;"{% endif %}>
+                                <i class="bi bi-play-circle me-1"></i>Start Monitoring
+                            </button>
+                            <button class="btn btn-danger" id="stopMonitoringBtn" onclick="stopMonitoring()"
+                                    {% if not status or not status.running %}style="display: none;"{% endif %}>
+                                <i class="bi bi-stop-circle me-1"></i>Stop Monitoring
+                            </button>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header">
+                        <i class="bi bi-search me-2"></i>Scan Settings
+                    </div>
+                    <div class="card-body">
+                        <form method="post">
+                            <div class="mb-3">
+                                <label for="scan_frequency_seconds" class="form-label fw-bold">
+                                    <i class="bi bi-clock-history me-1"></i>Scan Frequency
+                                </label>
+                                <div class="input-group" style="max-width: 300px;">
+                                    <input type="number" class="form-control" id="scan_frequency_seconds" 
+                                           name="scan_frequency_seconds" value="{{ settings.scan_frequency_seconds }}" 
+                                           min="30" required>
+                                    <span class="input-group-text">seconds</span>
+                                </div>
+                                <small class="text-muted">How often to check for configuration changes (minimum: 30 seconds)</small>
+                            </div>
+                            
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-save me-1"></i>Save Settings
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="card mt-4">
+                    <div class="card-header">
+                        <i class="bi bi-heart-pulse me-2"></i>Health Check Settings
+                    </div>
+                    <div class="card-body">
+                        <form id="healthCheckSettingsForm">
+                            <div class="mb-3">
+                                <label for="health_check_interval" class="form-label fw-bold">
+                                    <i class="bi bi-clock me-1"></i>Health Check Interval <small class="text-muted">(10–600)</small>
+                                </label>
+                                <div class="input-group" style="max-width: 300px;">
+                                    <input type="number" class="form-control" id="health_check_interval"
+                                           name="health_check_interval"
+                                           value="{{ settings.health_check_interval or 30 }}"
+                                           min="10" max="600" required>
+                                    <span class="input-group-text">seconds</span>
+                                </div>
+                                <small class="text-muted">How often the server runs SSH and HTTP health checks for this firewall</small>
+                            </div>
+                            <div class="mb-3">
+                                <label for="health_check_ssh_cooldown" class="form-label fw-bold">
+                                    <i class="bi bi-hourglass me-1"></i>SSH Cooldown Period <small class="text-muted">(10–600)</small>
+                                </label>
+                                <div class="input-group" style="max-width: 300px;">
+                                    <input type="number" class="form-control" id="health_check_ssh_cooldown"
+                                           name="health_check_ssh_cooldown"
+                                           value="{{ settings.health_check_ssh_cooldown or 60 }}"
+                                           min="10" max="600" required>
+                                    <span class="input-group-text">seconds</span>
+                                </div>
+                                <small class="text-muted">Wait time after a failed check before retrying (prevents hammering unreachable firewalls)</small>
+                            </div>
+                            <div id="healthCheckSettingsResult" class="mb-3"></div>
+                            <button type="button" class="btn btn-primary" onclick="saveHealthCheckSettings()">
+                                <i class="bi bi-save me-1"></i>Save Health Check Settings
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card">
+                    <div class="card-header"><i class="bi bi-lightbulb me-2"></i>Tips</div>
+                    <div class="card-body">
+                        <ul class="small mb-0">
+                            <li class="mb-2">Lower frequency = faster detection</li>
+                            <li class="mb-2">Higher frequency = less resource usage</li>
+                            <li>Recommended: 60-120 seconds</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Enforcement Tab -->
+    <div class="tab-pane fade" id="enforcement" role="tabpanel">
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <i class="bi bi-shield-check me-2"></i>Enforcement Mode
+                    </div>
+                    <div class="card-body">
+                        <form method="post">
+                            <div class="mb-4 p-3 rounded" style="background-color: #f8f9fa; border-left: 4px solid {% if status and status.running %}#0d6efd{% elif not status %}#ffc107{% else %}#6c757d{% endif %};">
+                                <div class="form-check form-switch" id="enforcement_toggle_container">
+                                    <input class="form-check-input" type="checkbox" id="enforcement_enabled" 
+                                           name="enforcement_enabled" {% if settings.enforcement_enabled %}checked{% endif %}
+                                           onchange="handleEnforcementChange(event)"
+                                           {% if not status or not status.running %}disabled{% endif %}>
+                                    <label class="form-check-label fw-bold" for="enforcement_enabled" style="color: #212529;">
+                                        <i class="bi bi-shield-check me-1"></i>Enable Enforcement Mode
+                                    </label>
+                                </div>
+                                <small style="color: #212529; display: block; margin-top: 0.5rem;">Automatically revert unauthorized changes to baseline</small>
+                                <small style="color: #dc3545; display: none; margin-top: 0.5rem;" id="enforcement_error_text">
+                                    <i class="bi bi-exclamation-triangle me-1"></i><span id="enforcement_error_msg"></span>
+                                </small>
+                                <small style="color: {% if status and status.running %}#198754{% elif not status %}#ffc107{% else %}#6c757d{% endif %}; display: block; margin-top: 0.5rem;" id="enforcement_help_text">
+                                    <i class="bi bi-info-circle me-1"></i>
+                                    {% if not status %}
+                                        <strong>⚠ pfSense connection unavailable</strong> - Fix connection settings to enable enforcement
+                                    {% elif status and status.running %}
+                                        <strong>✓ Monitoring is running</strong> - Enforcement can be enabled
+                                    {% else %}
+                                        <strong>⚠ Monitoring is stopped</strong> - Start monitoring to enable enforcement
+                                    {% endif %}
+                                </small>
+                            </div>
+                            
+                            <div class="mb-4">
+                                <label for="enforcement_frequency_seconds" class="form-label fw-bold">
+                                    <i class="bi bi-arrow-repeat me-1"></i>Enforcement Frequency
+                                </label>
+                                <div class="input-group" style="max-width: 300px;">
+                                    <input type="number" class="form-control" id="enforcement_frequency_seconds" 
+                                           name="enforcement_frequency_seconds" value="{{ settings.enforcement_frequency_seconds }}" 
+                                           min="30" required>
+                                    <span class="input-group-text">seconds</span>
+                                </div>
+                                <small class="text-muted">How often to enforce baseline when changes are detected (minimum: 30 seconds)</small>
+                            </div>
+                            
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-save me-1"></i>Save Settings
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header">
+                        <i class="bi bi-tools me-2"></i>Enforcement Method
+                    </div>
+                    <div class="card-body">
+                        <form method="post">
+                            <div class="mb-4">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="radio" name="enforcement_method" 
+                                           id="method_ssh" value="ssh" 
+                                           {% if settings.enforcement_method == 'ssh' or not settings.enforcement_method %}checked{% endif %}
+                                           onchange="toggleEnforcementMethod()">
+                                    <label class="form-check-label fw-bold" for="method_ssh">
+                                        <i class="bi bi-terminal me-1"></i>SSH Method
+                                        <span class="badge bg-success ms-1">Recommended</span>
+                                    </label>
+                                    <div class="small text-muted ms-4">Direct config upload via SSH. Requires SSH enabled on PFSense.</div>
+                                </div>
+                                
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="radio" name="enforcement_method" 
+                                           id="method_web" value="web" 
+                                           {% if settings.enforcement_method == 'web' %}checked{% endif %}
+                                           onchange="toggleEnforcementMethod()">
+                                    <label class="form-check-label fw-bold" for="method_web">
+                                        <i class="bi bi-globe me-1"></i>Web Interface Method
+                                    </label>
+                                    <div class="small text-warning ms-4">
+                                        <i class="bi bi-exclamation-triangle me-1"></i>Warning: Will REBOOT firewall after enforcement!
+                                    </div>
+                                </div>
+                                
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="enforcement_method" 
+                                           id="method_api" value="api"
+                                           {% if settings.enforcement_method == 'api' %}checked{% endif %}
+                                           onchange="toggleEnforcementMethod()">
+                                    <label class="form-check-label fw-bold" for="method_api">
+                                        <i class="bi bi-cloud me-1"></i>API Method
+                                    </label>
+                                    <div class="small text-muted ms-4">Requires pfSense-api package installed.</div>
+                                </div>
+                            </div>
+                            
+                            <!-- SSH Settings -->
+                            <div id="ssh_settings" class="card bg-dark border-secondary mb-4" 
+                                 style="{% if settings.enforcement_method != 'ssh' and settings.enforcement_method %}display: none;{% endif %}">
+                                <div class="card-header"><i class="bi bi-terminal me-2"></i>SSH Configuration</div>
+                                <div class="card-body">
+                                    <div class="row">
+                                        <div class="col-md-4 mb-3">
+                                            <label for="ssh_username" class="form-label">Username</label>
+                                            <input type="text" class="form-control" id="ssh_username" 
+                                                   name="ssh_username" value="{{ settings.ssh_username or '' }}"
+                                                   placeholder="admin">
+                                        </div>
+                                        <div class="col-md-4 mb-3">
+                                            <label for="ssh_password" class="form-label">Password</label>
+                                            <input type="password" class="form-control" id="ssh_password" 
+                                                   name="ssh_password" placeholder="Leave blank to keep">
+                                        </div>
+                                        <div class="col-md-4 mb-3">
+                                            <label for="ssh_port" class="form-label">Port</label>
+                                            <input type="number" class="form-control" id="ssh_port" 
+                                                   name="ssh_port" value="{{ settings.ssh_port or 22 }}"
+                                                   min="1" max="65535">
+                                        </div>
+                                    </div>
+                                    <small class="text-muted d-block mb-3">Leave username/password blank to use PFSense web credentials</small>
+                                    
+                                    <!-- SSH Authentication Method -->
+                                    <div class="mb-3 mt-3 pt-3 border-top">
+                                        <label class="form-label fw-bold">Authentication Method</label>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="ssh_auth_method" 
+                                                   id="ssh_auth_password" value="password"
+                                                   {% if not settings.ssh_auth_method or settings.ssh_auth_method == 'password' %}checked{% endif %}
+                                                   onchange="toggleSSHKeyField()">
+                                            <label class="form-check-label" for="ssh_auth_password">
+                                                <i class="bi bi-key-fill me-1"></i>Password
+                                            </label>
+                                        </div>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="ssh_auth_method" 
+                                                   id="ssh_auth_key" value="key"
+                                                   {% if settings.ssh_auth_method == 'key' %}checked{% endif %}
+                                                   onchange="toggleSSHKeyField()">
+                                            <label class="form-check-label" for="ssh_auth_key">
+                                                <i class="bi bi-file-earmark-lock me-1"></i>Private Key
+                                            </label>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Private Key Textarea -->
+                                    <div id="ssh_private_key_container" 
+                                         style="{% if not settings.ssh_auth_method or settings.ssh_auth_method != 'key' %}display: none;{% endif %}">
+                                        <label class="form-label fw-bold">Private Key</label>
+                                        <textarea class="form-control font-monospace" id="ssh_private_key" name="ssh_private_key"
+                                                  rows="6" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----
+...
+-----END OPENSSH PRIVATE KEY-----">{{ settings.ssh_private_key or '' }}</textarea>
+                                        <small class="text-muted">Paste your SSH private key content (RSA, ECDSA, or Ed25519 supported)</small>
+                                    </div>
+                                    
+                                    <!-- Sudo Support Toggle -->
+                                    <div class="form-check form-switch mt-3 mb-3">
+                                        <input class="form-check-input" type="checkbox" id="ssh_sudo_enabled" 
+                                               name="ssh_sudo_enabled" {% if settings.ssh_sudo_enabled %}checked{% endif %}>
+                                        <label class="form-check-label fw-bold" for="ssh_sudo_enabled">
+                                            <i class="bi bi-shield-lock me-1"></i>Enable sudo for SSH operations
+                                        </label>
+                                        <small class="text-muted d-block mt-1">
+                                            Enable this if pfSense is installed on Linux and the SSH user needs sudo for privileged operations 
+                                            (e.g. writing to /cf/conf/). Not needed for standard FreeBSD-based pfSense with admin user.
+                                        </small>
+                                    </div>
+                                    
+                                    <!-- Keep SSH Alive Toggle -->
+                                    <div class="form-check form-switch mt-3 mb-3">
+                                        <input class="form-check-input" type="checkbox" id="ssh_keep_alive" 
+                                               name="ssh_keep_alive" {% if settings.ssh_keep_alive %}checked{% endif %}>
+                                        <label class="form-check-label fw-bold" for="ssh_keep_alive">
+                                            <i class="bi bi-link-45deg me-1"></i>Keep SSH connection alive
+                                        </label>
+                                        <small class="text-muted d-block mt-1">
+                                            Maintain a persistent SSH connection even when enforcement is disabled. 
+                                            Useful for session monitoring, hardening checks, and faster manual enforcement.
+                                        </small>
+                                    </div>
+                                    
+                                    <!-- Legacy Reload Toggle -->
+                                    <div class="form-check form-switch mt-3 mb-3">
+                                        <input class="form-check-input" type="checkbox" id="ssh_legacy_reload" 
+                                               name="ssh_legacy_reload" {% if settings.ssh_legacy_reload %}checked{% endif %}>
+                                        <label class="form-check-label fw-bold" for="ssh_legacy_reload">
+                                            <i class="bi bi-arrow-counterclockwise me-1"></i>Legacy config reload
+                                        </label>
+                                        <small class="text-muted d-block mt-1">
+                                            Use configctl and PHP CLI for config reload instead of pfSsh.php. 
+                                            Enable this if your firewall doesn't support pfSsh.php (older or non-standard pfSense builds).
+                                        </small>
+                                    </div>
+                                    
+                                    <div class="mt-3">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="testSSHConnection()">
+                                            <i class="bi bi-plug me-1"></i>Test SSH
+                                        </button>
+                                        <span id="ssh_test_result" class="ms-2"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- API Warning -->
+                            <div id="api_settings" class="card bg-dark border-warning mb-4"
+                                 style="{% if settings.enforcement_method != 'api' %}display: none;{% endif %}">
+                                <div class="card-header bg-warning text-dark">
+                                    <i class="bi bi-exclamation-triangle me-2"></i>API Method Warning
+                                </div>
+                                <div class="card-body">
+                                    <div class="alert alert-warning mb-3">
+                                        <strong>⚠️ Important:</strong> API versions ≤2.5.x may reboot the firewall.
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="api_warning_acknowledged" 
+                                               name="api_warning_acknowledged"
+                                               {% if settings.api_warning_acknowledged %}checked{% endif %}>
+                                        <label class="form-check-label" for="api_warning_acknowledged">
+                                            I understand the risks
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-save me-1"></i>Save Settings
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Syslog Tab -->
+    <div class="tab-pane fade" id="syslog" role="tabpanel">
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header">
+                        <i class="bi bi-broadcast me-2"></i>Syslog Forwarding
+                    </div>
+                    <div class="card-body">
+                        <form method="post">
+                            <input type="hidden" name="tab" value="syslog">
+                            <div class="mb-4">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="syslog_enabled" 
+                                           name="syslog_enabled" {% if settings.syslog_enabled %}checked{% endif %}
+                                           onchange="toggleSyslogSettings()">
+                                    <label class="form-check-label fw-bold" for="syslog_enabled">
+                                        <i class="bi bi-broadcast me-1"></i>Enable Syslog Forwarding
+                                    </label>
+                                </div>
+                                <small class="text-muted d-block mt-1">Forward logs to a remote syslog server for SIEM integration</small>
+                            </div>
+                            
+                            <div id="syslog_settings" style="{% if not settings.syslog_enabled %}display: none;{% endif %}">
+                                <div class="row">
+                                    <div class="col-md-5 mb-3">
+                                        <label for="syslog_host" class="form-label fw-bold">Server Address</label>
+                                        <input type="text" class="form-control" id="syslog_host" 
+                                               name="syslog_host" value="{{ settings.syslog_host or '' }}"
+                                               placeholder="192.168.1.100">
+                                    </div>
+                                    <div class="col-md-3 mb-3">
+                                        <label for="syslog_port" class="form-label fw-bold">Port</label>
+                                        <input type="number" class="form-control" id="syslog_port" 
+                                               name="syslog_port" value="{{ settings.syslog_port or 514 }}"
+                                               min="1" max="65535">
+                                    </div>
+                                    <div class="col-md-4 mb-3">
+                                        <label for="syslog_level" class="form-label fw-bold">Log Level</label>
+                                        <select class="form-select" id="syslog_level" name="syslog_level">
+                                            <option value="info" {% if settings.syslog_level == 'info' or not settings.syslog_level %}selected{% endif %}>Info (All events)</option>
+                                            <option value="warning" {% if settings.syslog_level == 'warning' %}selected{% endif %}>Warning (Changes only)</option>
+                                            <option value="critical" {% if settings.syslog_level == 'critical' %}selected{% endif %}>Critical (Enforcement only)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-outline-secondary btn-sm mb-3" onclick="testSyslog()">
+                                    <i class="bi bi-send me-1"></i>Send Test Message
+                                </button>
+                                <span id="syslog_test_result" class="ms-2"></span>
+                            </div>
+                            
+                            <div class="mt-3">
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="bi bi-save me-1"></i>Save Settings
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card">
+                    <div class="card-header"><i class="bi bi-info-circle me-2"></i>Log Levels</div>
+                    <div class="card-body">
+                        <ul class="small mb-0">
+                            <li class="mb-2"><strong>Info:</strong> All events including scans</li>
+                            <li class="mb-2"><strong>Warning:</strong> Only change detections</li>
+                            <li><strong>Critical:</strong> Only enforcement actions</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Session Enforcement Tab -->
+    <div class="tab-pane fade" id="session" role="tabpanel">
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <i class="bi bi-person-badge me-2"></i>Session Monitoring
+                    </div>
+                    <div class="card-body">
+                        <form id="sessionSettingsForm">
+                            <!-- Enable/Disable Toggle -->
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" 
+                                       id="session_monitor_enabled" name="session_monitor_enabled"
+                                       {% if settings.session_monitor_enabled %}checked{% endif %}>
+                                <label class="form-check-label fw-bold" for="session_monitor_enabled">
+                                    Enable Session Monitoring
+                                </label>
+                            </div>
+                            
+                            <!-- Monitoring Frequency -->
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">Monitoring Frequency</label>
+                                <div class="input-group" style="max-width: 200px;">
+                                    <input type="number" class="form-control" 
+                                           id="session_monitor_frequency" name="session_monitor_frequency"
+                                           value="{{ settings.session_monitor_frequency or 60 }}" min="10">
+                                    <span class="input-group-text">seconds</span>
+                                </div>
+                                <small class="text-muted">How often to check for active sessions (minimum: 10 seconds)</small>
+                            </div>
+                            
+                            <!-- Tool IP Exclusion -->
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">Tool IP Address</label>
+                                <input type="text" class="form-control" style="max-width: 200px;"
+                                       id="session_monitor_exclude_ip" name="session_monitor_exclude_ip"
+                                       value="{{ settings.session_monitor_exclude_ip or '' }}"
+                                       placeholder="e.g., 192.168.1.100">
+                                <small class="text-muted">Your IP address - sessions from this IP will be marked as "You"</small>
+                            </div>
+                            
+                            <!-- Sound Toggle -->
+                            <div class="form-check form-switch mb-4">
+                                <input class="form-check-input" type="checkbox" 
+                                       id="session_monitor_sound" name="session_monitor_sound"
+                                       {% if settings.session_monitor_sound %}checked{% endif %}>
+                                <label class="form-check-label" for="session_monitor_sound">Enable Sound Alerts</label>
+                            </div>
+                            
+                            <!-- Notifications Toggle -->
+                            <div class="form-check form-switch mb-4">
+                                <input class="form-check-input" type="checkbox" 
+                                       id="session_monitor_notifications" name="session_monitor_notifications"
+                                       {% if settings.session_monitor_notifications %}checked{% endif %}>
+                                <label class="form-check-label" for="session_monitor_notifications">Enable Notifications</label>
+                                <small class="text-muted d-block">Show alerts for new sessions (in addition to sounds)</small>
+                            </div>
+                            
+                            <!-- Trusted IPs List -->
+                            <div class="mb-4">
+                                <label class="form-label fw-bold">Trusted IP Addresses</label>
+                                <textarea class="form-control" style="max-width: 400px; height: 100px;"
+                                          id="trusted_ips" name="trusted_ips"
+                                          placeholder="Enter IP addresses (one per line)&#10;e.g.:&#10;192.168.1.50&#10;192.168.1.51">{{ settings.trusted_ips or '' }}</textarea>
+                                <small class="text-muted">Sessions from these IPs will NOT trigger notifications or sounds</small>
+                            </div>
+                            
+                            <button type="button" class="btn btn-primary" onclick="saveSessionSettings()">
+                                <i class="bi bi-save me-1"></i>Save Settings
+                            </button>
+                            <span id="session_save_result" class="ms-2"></span>
+                        </form>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header bg-info">
+                        <i class="bi bi-info-circle me-2"></i>About Session Monitoring
+                    </div>
+                    <div class="card-body">
+                        <p class="small mb-3">
+                            Session Monitoring detects active SSH and Web GUI sessions on your pfSense firewall. 
+                            When enabled, you'll receive alerts for new connections.
+                        </p>
+                        <p class="small mb-0">
+                            <strong>Note:</strong> Session recording is not supported. The monitor detects active sessions 
+                            and allows you to kick sessions or block IPs from the Dashboard widget.
+                        </p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card mb-4">
+                    <div class="card-header"><i class="bi bi-lightbulb me-2"></i>Tips</div>
+                    <div class="card-body">
+                        <ul class="small mb-0">
+                            <li class="mb-2"><strong>Session Monitoring:</strong> Detects active SSH and Web GUI sessions on your pfSense firewall.</li>
+                            <li class="mb-2"><strong>Kick Session:</strong> Hover over a session and click the X button to terminate it.</li>
+                            <li class="mb-2"><strong>Block IP:</strong> Hover over a session and click the block icon to add the IP to the blocklist.</li>
+                            <li class="mb-2"><strong>Tool IP:</strong> Set your IP address to avoid false alerts.</li>
+                            <li><strong>Frequency:</strong> Lower values detect changes faster but use more resources.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Advanced Tab -->
+    <div class="tab-pane fade" id="advanced" role="tabpanel">
+        <div class="row">
+            <div class="col-lg-6">
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <i class="bi bi-volume-up me-2"></i>Sound Alerts
+                    </div>
+                    <div class="card-body">
+                        <form method="post">
+                            <input type="hidden" name="tab" value="sound">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="sound_enabled" 
+                                       name="sound_enabled" {% if settings.sound_enabled %}checked{% endif %}>
+                                <label class="form-check-label" for="sound_enabled">
+                                    Enable Sound Alerts
+                                </label>
+                            </div>
+                            <small class="text-muted d-block mt-2">Play sounds when drift is detected or config is restored</small>
+                            <button type="submit" class="btn btn-primary btn-sm mt-3">
+                                <i class="bi bi-save me-1"></i>Save
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header">
+                        <i class="bi bi-key me-2"></i>Web Interface Credentials
+                    </div>
+                    <div class="card-body">
+                        <p class="small text-muted mb-3">Change the username and password for accessing this web interface.</p>
+                        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#credentialsModal">
+                            <i class="bi bi-key me-1"></i>Change Credentials
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="card border-danger">
+                    <div class="card-header bg-danger text-white">
+                        <i class="bi bi-exclamation-triangle me-2"></i>Danger Zone
+                    </div>
+                    <div class="card-body">
+                        <p class="small text-muted mb-3">Reset will delete all data including configuration, baselines, and logs.</p>
+                        <button type="button" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#resetModal">
+                            <i class="bi bi-trash me-1"></i>Reset Application
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endif %}
+
+<!-- Credentials Modal -->
+<div class="modal fade" id="credentialsModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-key me-2"></i>Change Credentials</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info mb-3">
+                    <i class="bi bi-info-circle me-2"></i>You will need to log in again after changing credentials.
+                </div>
+                <form id="credentialsForm">
+                    <div class="mb-3">
+                        <label for="newUsername" class="form-label">New Username</label>
+                        <input type="text" class="form-control" id="newUsername" required minlength="3">
+                    </div>
+                    <div class="mb-3">
+                        <label for="newPassword" class="form-label">New Password</label>
+                        <input type="password" class="form-control" id="newPassword" required minlength="6">
+                    </div>
+                    <div class="mb-3">
+                        <label for="confirmPassword" class="form-label">Confirm Password</label>
+                        <input type="password" class="form-control" id="confirmPassword" required minlength="6">
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="confirmCredentialsBtn">
+                    <i class="bi bi-check-circle me-1"></i>Update
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reset Modal -->
+<div class="modal fade" id="resetModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header border-danger">
+                <h5 class="modal-title text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Confirm Reset</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-danger mb-3">
+                    <i class="bi bi-exclamation-circle me-2"></i><strong>Warning:</strong> This cannot be undone!
+                </div>
+                <p>This will permanently delete:</p>
+                <ul>
+                    <li>All PFSense connection settings</li>
+                    <li>All baseline configurations</li>
+                    <li>All change logs</li>
+                </ul>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" id="confirmResetBtn">
+                    <i class="bi bi-trash me-1"></i>Yes, Reset Everything
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Override fetch to automatically prefix API calls with the firewall scope
+(function() {
+    const _originalFetch = window.fetch;
+    window.fetch = function(url, options) {
+        if (typeof url === 'string' && url.startsWith('/api/')) {
+            // Read API_PREFIX lazily — it's defined later in base.html
+            const prefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+            if (prefix) {
+                url = prefix + url;
+            }
+        }
+        return _originalFetch.call(this, url, options);
+    };
+})();
+
+function toggleSSHKeyField() {
+    const keySelected = document.getElementById('ssh_auth_key').checked;
+    document.getElementById('ssh_private_key_container').style.display = keySelected ? 'block' : 'none';
+}
+
+function toggleEnforcementMethod() {
+    const sshMethod = document.getElementById('method_ssh').checked;
+    const apiMethod = document.getElementById('method_api').checked;
+    document.getElementById('ssh_settings').style.display = sshMethod ? 'block' : 'none';
+    document.getElementById('api_settings').style.display = apiMethod ? 'block' : 'none';
+}
+
+function toggleSyslogSettings() {
+    const enabled = document.getElementById('syslog_enabled').checked;
+    document.getElementById('syslog_settings').style.display = enabled ? 'block' : 'none';
+}
+
+function testPfsenseConnection() {
+    const btn = event.target;
+    const resultSpan = document.getElementById('pfsense_test_result');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing...';
+    resultSpan.innerHTML = '';
+    
+    fetch('/api/test-pfsense', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            host: document.getElementById('pfsense_host').value,
+            username: document.getElementById('pfsense_username').value,
+            password: document.getElementById('pfsense_password').value
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        resultSpan.innerHTML = data.success 
+            ? '<span class="text-success"><i class="bi bi-check-circle"></i> Connected!</span>'
+            : '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + data.error + '</span>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-plug me-1"></i>Test';
+    })
+    .catch(error => {
+        resultSpan.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + error + '</span>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-plug me-1"></i>Test';
+    });
+}
+
+function testSSHConnection() {
+    const btn = event.target;
+    const resultSpan = document.getElementById('ssh_test_result');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing...';
+    resultSpan.innerHTML = '';
+    
+    const authMethod = document.querySelector('input[name="ssh_auth_method"]:checked').value;
+    const payload = {
+        username: document.getElementById('ssh_username').value,
+        port: parseInt(document.getElementById('ssh_port').value),
+        auth_method: authMethod
+    };
+    
+    if (authMethod === 'password') {
+        payload.password = document.getElementById('ssh_password').value;
+    } else {
+        payload.private_key = document.getElementById('ssh_private_key').value;
+    }
+    
+    fetch('/api/test-ssh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    })
+    .then(response => {
+        if (!response.ok && response.status !== 200) {
+            throw new Error('Server returned ' + response.status);
+        }
+        return response.json();
+    })
+    .then(data => {
+        resultSpan.innerHTML = data.success 
+            ? '<span class="text-success"><i class="bi bi-check-circle"></i> Connected!</span>'
+            : '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + data.error + '</span>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-plug me-1"></i>Test SSH';
+    })
+    .catch(error => {
+        resultSpan.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + error + '</span>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-plug me-1"></i>Test SSH';
+    });
+}
+
+function testSyslog() {
+    const btn = event.target;
+    const resultSpan = document.getElementById('syslog_test_result');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+    resultSpan.innerHTML = '';
+    
+    fetch('/api/test-syslog', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            host: document.getElementById('syslog_host').value,
+            port: parseInt(document.getElementById('syslog_port').value)
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        resultSpan.innerHTML = data.success 
+            ? '<span class="text-success"><i class="bi bi-check-circle"></i> Sent!</span>'
+            : '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + data.error + '</span>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-send me-1"></i>Send Test Message';
+    })
+    .catch(error => {
+        resultSpan.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + error + '</span>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-send me-1"></i>Send Test Message';
+    });
+}
+
+document.getElementById('confirmCredentialsBtn').addEventListener('click', function() {
+    const password = document.getElementById('newPassword').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+    
+    if (password !== confirmPassword) { alert('Passwords do not match!'); return; }
+    if (password.length < 6) { alert('Password must be at least 6 characters!'); return; }
+    
+    const btn = this;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Updating...';
+    
+    fetch('/api/update-credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            username: document.getElementById('newUsername').value,
+            password: password
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            bootstrap.Modal.getInstance(document.getElementById('credentialsModal')).hide();
+            alert('Credentials updated! Please log in again.');
+            window.location.href = '/';
+        } else {
+            alert('Update failed: ' + data.error);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Update';
+        }
+    });
+});
+
+document.getElementById('confirmResetBtn').addEventListener('click', function() {
+    const btn = this;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Resetting...';
+    
+    fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            bootstrap.Modal.getInstance(document.getElementById('resetModal')).hide();
+            alert('Application reset. Redirecting to initialization...');
+            window.location.href = '/';
+        } else {
+            alert('Reset failed: ' + data.error);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-trash me-1"></i>Yes, Reset Everything';
+        }
+    });
+});
+
+function startMonitoring() {
+    const btn = document.getElementById('startMonitoringBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Starting...';
+    
+    fetch('/api/monitoring/start', { method: 'POST' })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                document.getElementById('monitoringStatus').className = 'badge fs-6 bg-success';
+                document.getElementById('monitoringStatus').textContent = 'RUNNING';
+                btn.style.display = 'none';
+                document.getElementById('stopMonitoringBtn').style.display = 'inline-block';
+            } else {
+                alert('Failed to start monitoring: ' + data.error);
+            }
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-play-circle me-1"></i>Start Monitoring';
+        })
+        .catch(error => {
+            alert('Error: ' + error);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-play-circle me-1"></i>Start Monitoring';
+        });
+}
+
+function stopMonitoring() {
+    if (!confirm('Stop monitoring?')) return;
+    
+    const btn = document.getElementById('stopMonitoringBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Stopping...';
+    
+    fetch('/api/monitoring/stop', { method: 'POST' })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                document.getElementById('monitoringStatus').className = 'badge fs-6 bg-secondary';
+                document.getElementById('monitoringStatus').textContent = 'STOPPED';
+                btn.style.display = 'none';
+                document.getElementById('startMonitoringBtn').style.display = 'inline-block';
+            } else {
+                alert('Failed to stop monitoring: ' + data.error);
+            }
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-stop-circle me-1"></i>Stop Monitoring';
+        })
+        .catch(error => {
+            alert('Error: ' + error);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-stop-circle me-1"></i>Stop Monitoring';
+        });
+}
+
+function saveHealthCheckSettings() {
+    const btn = event.target;
+    const result = document.getElementById('healthCheckSettingsResult');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...';
+    result.innerHTML = '';
+
+    const interval = parseInt(document.getElementById('health_check_interval').value);
+    const cooldown = parseInt(document.getElementById('health_check_ssh_cooldown').value);
+
+    if (interval < 10 || interval > 600 || cooldown < 10 || cooldown > 600) {
+        result.innerHTML = '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>Values must be between 10 and 600 seconds.</div>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Health Check Settings';
+        return;
+    }
+
+    fetch('/api/settings/health-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            health_check_interval: interval,
+            health_check_ssh_cooldown: cooldown
+        })
+    }).then(r => r.json()).then(data => {
+        if (data.success) {
+            result.innerHTML = '<div class="alert alert-success mb-0"><i class="bi bi-check-circle me-2"></i>Health check settings saved.</div>';
+        } else {
+            result.innerHTML = '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + (data.error || 'Unknown error') + '</div>';
+        }
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Health Check Settings';
+    }).catch(err => {
+        result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Health Check Settings';
+    });
+}
+
+function saveSessionSettings() {
+    const btn = event.target;
+    const resultSpan = document.getElementById('session_save_result');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...';
+    resultSpan.innerHTML = '';
+    
+    const settings = {
+        enabled: document.getElementById('session_monitor_enabled').checked,
+        frequency: parseInt(document.getElementById('session_monitor_frequency').value),
+        exclude_ip: document.getElementById('session_monitor_exclude_ip').value.trim(),
+        sound_enabled: document.getElementById('session_monitor_sound').checked,
+        notifications_enabled: document.getElementById('session_monitor_notifications').checked,
+        trusted_ips: document.getElementById('trusted_ips').value.trim()
+    };
+    
+    fetch('/api/hardening/sessions/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            resultSpan.innerHTML = '<span class="text-success"><i class="bi bi-check-circle"></i> Settings saved!</span>';
+        } else {
+            resultSpan.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + (data.error || 'Failed to save') + '</span>';
+        }
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Settings';
+    })
+    .catch(error => {
+        resultSpan.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + error + '</span>';
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Settings';
+    });
+}
+
+// Update enforcement UI based on monitoring status
+function updateEnforcementUI() {
+    fetch('/api/status')
+        .then(r => r.json())
+        .then(data => {
+            const checkbox = document.getElementById('enforcement_enabled');
+            const container = document.getElementById('enforcement_toggle_container');
+            const errorText = document.getElementById('enforcement_error_text');
+            const errorMsg = document.getElementById('enforcement_error_msg');
+            const helpText = document.getElementById('enforcement_help_text');
+            
+            if (!data.can_enable_enforcement) {
+                // Monitoring is disabled - gray out enforcement
+                checkbox.disabled = true;
+                container.style.opacity = '0.5';
+                container.style.color = '#999';
+                errorText.style.display = 'block';
+                errorMsg.textContent = data.enforcement_disabled_reason;
+                helpText.innerHTML = '<i class="bi bi-exclamation-circle me-1"></i>Enable monitoring first to use enforcement';
+                helpText.style.color = '#dc3545';
+            } else {
+                // Monitoring is enabled - enable enforcement
+                checkbox.disabled = false;
+                container.style.opacity = '1';
+                container.style.color = 'inherit';
+                errorText.style.display = 'none';
+                helpText.innerHTML = '<i class="bi bi-info-circle me-1"></i>Requires monitoring to be enabled';
+                helpText.style.color = '#6c757d';
+            }
+        })
+        .catch(err => console.error('Error updating enforcement UI:', err));
+}
+
+// Handle enforcement checkbox change
+function handleEnforcementChange(event) {
+    if (event.target.checked) {
+        // Check if enforcement can be enabled
+        fetch('/api/status')
+            .then(r => r.json())
+            .then(data => {
+                if (!data.can_enable_enforcement) {
+                    event.target.checked = false;
+                    alert(data.enforcement_disabled_reason);
+                    return;
+                }
+            })
+            .catch(err => {
+                console.error('Error checking enforcement requirements:', err);
+                event.target.checked = false;
+            });
+    }
+}
+
+// Enforce that monitoring must be enabled when enforcement is enabled
+function enforceMonitoringRequirement() {
+    updateEnforcementUI();
+}
+
+// Handle anchor links for tab navigation
+document.addEventListener('DOMContentLoaded', function() {
+    const hash = window.location.hash;
+    if (hash) {
+        const tabId = hash.substring(1); // Remove the # character
+        const tabElement = document.getElementById(tabId + '-tab');
+        if (tabElement) {
+            const tab = new bootstrap.Tab(tabElement);
+            tab.show();
+        }
+    }
+    
+    // Initialize enforcement UI
+    updateEnforcementUI();
+    
+    // Update enforcement UI every 2 seconds
+    setInterval(updateEnforcementUI, 2000);
+});
+</script>
+{% endblock %}

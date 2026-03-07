@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Invariant Enforcement{% endblock %}</title>
+    
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.2/font/bootstrap-icons.min.css">
+    
+    <style>
+        :root {
+            --dcm-primary: #0d6efd;
+            --dcm-secondary: #6c757d;
+            --dcm-success: #198754;
+            --dcm-danger: #dc3545;
+            --dcm-warning: #ffc107;
+        }
+        
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1d29 0%, #2d3748 100%);
+        }
+        
+        .navbar-brand {
+            font-weight: 700;
+            font-size: 1.3rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .card {
+            border: none;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+        }
+        
+        .card-header {
+            background: rgba(255, 255, 255, 0.08);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px 15px 0 0 !important;
+            font-weight: 600;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+        }
+        
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(102, 126, 234, 0.4);
+        }
+        
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-weight: 600;
+        }
+        
+        .status-running {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }
+        
+        .status-stopped {
+            background: linear-gradient(135deg, #ee0979 0%, #ff6a00 100%);
+        }
+        
+        .table {
+            color: rgba(255, 255, 255, 0.9);
+        }
+        
+        .table-dark {
+            --bs-table-bg: rgba(255, 255, 255, 0.05);
+        }
+        
+        .alert {
+            border: none;
+            border-radius: 10px;
+        }
+
+        /* ── Firewall-scoped navbar redesign ── */
+        @keyframes fadeInDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes shimmer { 0% { background-position: -200% center; } 100% { background-position: 200% center; } }
+
+        .fw-navbar { background: linear-gradient(180deg, rgba(15,17,26,0.98) 0%, rgba(30,34,50,0.95) 100%); border-bottom: 1px solid rgba(102,126,234,0.15); }
+
+        /* Back button — clearly separated, not a nav link */
+        .btn-back-dashboard {
+            display: inline-flex; align-items: center; gap: 0.4rem;
+            padding: 0.35rem 0.85rem; border-radius: 8px;
+            font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em;
+            color: rgba(255,255,255,0.5); background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.08); text-decoration: none;
+            transition: all 0.25s ease; white-space: nowrap;
+        }
+        .btn-back-dashboard:hover {
+            color: #fff; background: rgba(102,126,234,0.15);
+            border-color: rgba(102,126,234,0.3);
+            transform: translateX(-2px);
+        }
+        .btn-back-dashboard i { font-size: 0.85rem; transition: transform 0.25s; }
+        .btn-back-dashboard:hover i { transform: translateX(-3px); }
+
+        /* Firewall identity block */
+        .fw-identity { display: flex; align-items: center; gap: 0.85rem; animation: fadeInDown 0.4s ease-out; }
+        .fw-avatar-lg {
+            width: 44px; height: 44px; border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 800; font-size: 1.05rem; color: #fff; flex-shrink: 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            box-shadow: 0 4px 12px rgba(102,126,234,0.3);
+        }
+        .fw-identity-text { display: flex; flex-direction: column; line-height: 1.2; }
+        .fw-identity-name {
+            font-size: 1.15rem; font-weight: 800; color: #fff;
+            background: linear-gradient(90deg, #fff 0%, rgba(255,255,255,0.8) 50%, #fff 100%);
+            background-size: 200% auto;
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+        }
+        .fw-identity-host {
+            font-size: 0.72rem; color: rgba(255,255,255,0.38);
+            font-family: 'SF Mono', 'Fira Code', monospace; letter-spacing: 0.03em;
+        }
+
+        /* Nav pills for firewall pages */
+        .fw-nav { display: flex; align-items: center; gap: 0.2rem; flex-wrap: wrap; }
+        .fw-nav .nav-link {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            padding: 0.4rem 0.75rem; border-radius: 8px;
+            font-size: 0.8rem; font-weight: 500; color: rgba(255,255,255,0.5);
+            transition: all 0.25s ease; border: none; background: transparent;
+        }
+        .fw-nav .nav-link:hover {
+            color: #fff; background: rgba(255,255,255,0.06);
+            transform: none;
+        }
+        .fw-nav .nav-link.active {
+            color: #fff; background: rgba(102,126,234,0.18);
+            border-left: none; box-shadow: inset 0 -2px 0 0 #667eea;
+        }
+        .fw-nav .nav-link i { font-size: 0.9rem; }
+
+        /* Accent bar under navbar */
+        .fw-accent-bar {
+            height: 2px;
+            background: linear-gradient(90deg, transparent 0%, #667eea 30%, #764ba2 70%, transparent 100%);
+            opacity: 0.5;
+        }
+
+        /* Non-firewall nav links (keep original behavior) */
+        .default-nav .nav-link { transition: all 0.3s ease; }
+        .default-nav .nav-link:hover { transform: translateX(5px); }
+        .default-nav .nav-link.active { background: rgba(102,126,234,0.2); border-left: 3px solid #667eea; }
+    </style>
+    
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    {% if firewall_id %}
+    <!-- ═══ Firewall-scoped navigation ═══ -->
+    <nav class="navbar navbar-expand-md navbar-dark fw-navbar shadow-lg py-2">
+        <div class="container-fluid">
+            <!-- Back button + firewall identity -->
+            <div class="d-flex align-items-center gap-3">
+                <a href="/" class="btn-back-dashboard" title="Back to all firewalls">
+                    <i class="bi bi-chevron-left"></i>
+                    <span class="d-none d-sm-inline">All Firewalls</span>
+                </a>
+                <div class="vr d-none d-sm-block" style="height: 28px; opacity: 0.12;"></div>
+                <div class="fw-identity">
+                    <div class="fw-avatar-lg">
+                        {{ firewall_profile.name[:2] | upper if firewall_profile else '??' }}
+                    </div>
+                    <div class="fw-identity-text">
+                        <span class="fw-identity-name">{{ firewall_profile.name if firewall_profile else 'Unknown' }}</span>
+                        <span class="fw-identity-host">{{ firewall_profile.host | replace('https://', '') | replace('http://', '') | replace('/', '') if firewall_profile else '' }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Mobile toggle (only shows below md breakpoint) -->
+            <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" style="font-size: 0.9rem;">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <!-- Nav links — visible by default on md+ -->
+            <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
+                <div class="fw-nav">
+                    <a class="nav-link {% if request.endpoint == 'fw_dashboard' %}active{% endif %}" href="/fw/{{ firewall_id }}/">
+                        <i class="bi bi-speedometer2"></i> Dashboard
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'fw_baseline_management' %}active{% endif %}" href="/fw/{{ firewall_id }}/baseline">
+                        <i class="bi bi-archive"></i> Baselines
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'fw_view_logs' %}active{% endif %}" href="/fw/{{ firewall_id }}/logs">
+                        <i class="bi bi-journal-text"></i> Logs
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'fw_settings_page' %}active{% endif %}" href="/fw/{{ firewall_id }}/settings">
+                        <i class="bi bi-gear"></i> Settings
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'fw_hardening_page' %}active{% endif %}" href="/fw/{{ firewall_id }}/hardening">
+                        <i class="bi bi-shield-lock"></i> Hardening
+                    </a>
+                    <a class="nav-link {% if request.endpoint == 'fw_guide_page' %}active{% endif %}" href="/fw/{{ firewall_id }}/guide">
+                        <i class="bi bi-book"></i> Guide
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+    <div class="fw-accent-bar"></div>
+
+    {% else %}
+    <!-- ═══ Default navigation (non-firewall) ═══ -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-lg">
+        <div class="container-fluid">
+            <a class="navbar-brand d-flex align-items-center" href="/">
+                <img src="/assets/logo.svg" alt="Logo" height="30" class="me-2">
+                Invariant Enforcement
+                {% if settings and settings.pfsense_host %}
+                    <small class="text-muted ms-2" style="-webkit-text-fill-color: #6c757d; font-size: 0.7em;">| {{ settings.pfsense_host | replace('https://', '') | replace('http://', '') | replace('/', '') }}</small>
+                {% endif %}
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse default-nav" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="/">
+                            <i class="bi bi-speedometer2 me-1"></i> Dashboard
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'baseline_management' %}active{% endif %}" href="/baseline">
+                            <i class="bi bi-archive me-1"></i> Baselines
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'view_logs' %}active{% endif %}" href="/logs">
+                            <i class="bi bi-journal-text me-1"></i> Logs
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'central_settings_page' %}active{% endif %}" href="/settings">
+                            <i class="bi bi-gear me-1"></i> Settings
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'hardening_page' %}active{% endif %}" href="/hardening">
+                            <i class="bi bi-shield-lock me-1"></i> Hardening
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'central_guide_page' %}active{% endif %}" href="/guide">
+                            <i class="bi bi-book me-1"></i> Guide
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+    {% endif %}
+
+    <!-- Main Content -->
+    <div class="container-fluid py-4">
+        <!-- Flash Messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+        
+        {% block content %}{% endblock %}
+    </div>
+
+    <!-- Footer -->
+    <footer class="mt-5 py-3 text-center text-muted">
+        <div class="container">
+            <p class="mb-0">
+                <small>
+                    &copy; {{ current_year }} Invariant Enforcement — Cyber Membrane Suite
+                </small>
+            </p>
+        </div>
+    </footer>
+
+    <!-- Bootstrap 5 JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- ISSUE 1 FIX: Audio elements for alerts with proper preload -->
+    <audio id="soundDrift" preload="auto" crossorigin="anonymous">
+        <source src="/sounds/no-auth-change.mp3" type="audio/mpeg">
+    </audio>
+    <audio id="soundRemediation" preload="auto" crossorigin="anonymous">
+        <source src="/sounds/remediation.mp3" type="audio/mpeg">
+    </audio>
+    
+    <script>
+    // API prefix for firewall-scoped routes
+    const API_PREFIX = '{{ "/fw/" + firewall_id if firewall_id else "" }}';
+    
+    // Sound playback functions with proper error handling
+    const soundEnabled = {{ 'true' if settings and settings.sound_enabled else 'false' }};
+    
+    // ISSUE 1 FIX: Improved audio playback with proper loading and error handling
+    function playDriftSound() {
+        if (soundEnabled) {
+            const audio = document.getElementById('soundDrift');
+            if (audio) {
+                audio.currentTime = 0;
+                audio.play().catch(e => console.log('Sound blocked:', e));
+            }
+        }
+    }
+    
+    function playRemediationSound() {
+        if (soundEnabled) {
+            const audio = document.getElementById('soundRemediation');
+            if (audio) {
+                audio.currentTime = 0;
+                audio.play().catch(e => console.log('Sound blocked:', e));
+            }
+        }
+    }
+    
+    function playSSHSessionSound() {
+        if (soundEnabled) {
+            const audio = new Audio('/sounds/NewSSH.mp3');
+            audio.play().catch(e => console.log('SSH sound blocked:', e));
+        }
+    }
+    
+    function playWebSessionSound() {
+        if (soundEnabled) {
+            const audio = new Audio('/sounds/NewWebSession.mp3');
+            audio.play().catch(e => console.log('Web sound blocked:', e));
+        }
+    }
+    </script>
+    
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

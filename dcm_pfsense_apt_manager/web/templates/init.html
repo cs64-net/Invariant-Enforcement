@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+
+{% block title %}Initialize - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="text-center mb-4">
+            <h1 class="display-5 mb-3">
+                <i class="bi bi-rocket-takeoff me-2"></i>
+                Initialize Invariant Enforcement
+            </h1>
+            <p class="lead text-muted">
+                Connect to your PFSense firewall to start monitoring
+            </p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ 'danger' if category == 'error' else category }} alert-dismissible fade show" role="alert">
+                        <i class="bi bi-{{ 'exclamation-triangle' if category == 'error' else 'check-circle' }} me-2"></i>
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-hdd-network me-2"></i>
+                PFSense Connection Settings
+            </div>
+            <div class="card-body">
+                <form method="post" id="initForm">
+                    <div class="mb-4">
+                        <label for="pfsense_host" class="form-label fw-bold">
+                            <i class="bi bi-router me-1"></i>
+                            PFSense IP Address or Hostname
+                        </label>
+                        <input type="text" class="form-control form-control-lg" id="pfsense_host" 
+                               name="pfsense_host" placeholder="192.168.1.1" required>
+                        <small class="text-muted">
+                            <i class="bi bi-info-circle me-1"></i>
+                            The IP address or hostname of your PFSense firewall
+                        </small>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="pfsense_username" class="form-label fw-bold">
+                            <i class="bi bi-person me-1"></i>
+                            Username
+                        </label>
+                        <input type="text" class="form-control form-control-lg" id="pfsense_username" 
+                               name="pfsense_username" placeholder="admin" required>
+                        <small class="text-muted">
+                            <i class="bi bi-info-circle me-1"></i>
+                            Admin username for PFSense
+                        </small>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="pfsense_password" class="form-label fw-bold">
+                            <i class="bi bi-key me-1"></i>
+                            Password
+                        </label>
+                        <input type="password" class="form-control form-control-lg" id="pfsense_password" 
+                               name="pfsense_password" placeholder="••••••••" required>
+                        <small class="text-muted">
+                            <i class="bi bi-info-circle me-1"></i>
+                            Password will be encrypted and stored securely
+                        </small>
+                    </div>
+
+                    <div class="alert alert-info">
+                        <i class="bi bi-shield-lock me-2"></i>
+                        <strong>Security Note:</strong> Your credentials will be encrypted using Fernet encryption 
+                        and stored securely. SSL certificate verification is disabled for PFSense connections.
+                    </div>
+
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary btn-lg" id="submitBtn">
+                            <i class="bi bi-check-circle me-2"></i>
+                            Test Connection & Initialize
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="card mt-4">
+            <div class="card-header">
+                <i class="bi bi-list-check me-2"></i>
+                What Happens Next?
+            </div>
+            <div class="card-body">
+                <ol class="mb-0">
+                    <li class="mb-2">
+                        <strong>Connection Test:</strong> We'll verify connectivity to your PFSense firewall
+                    </li>
+                    <li class="mb-2">
+                        <strong>Credential Storage:</strong> Your credentials will be encrypted and saved
+                    </li>
+                    <li class="mb-2">
+                        <strong>Configuration Created:</strong> Application configuration will be initialized
+                    </li>
+                    <li class="mb-2">
+                        <strong>Configure Session Enforcement:</strong> Visit Settings to configure Session Enforcement for SSH and Web session monitoring
+                    </li>
+                    <li>
+                        <strong>Ready to Use:</strong> You can then capture a baseline and start monitoring
+                    </li>
+                </ol>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('initForm').addEventListener('submit', function(e) {
+    const submitBtn = document.getElementById('submitBtn');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Testing connection...';
+});
+</script>
+{% endblock %}

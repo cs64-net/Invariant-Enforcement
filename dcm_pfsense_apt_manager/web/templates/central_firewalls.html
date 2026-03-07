@@ -1,0 +1,815 @@
+{% extends "base_central.html" %}
+
+{% block title %}Firewalls - Invariant Enforcement{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* ── Animations ── */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .5; } }
+    @keyframes fadeInUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes glow { 0%,100% { box-shadow: 0 0 5px rgba(102,126,234,0.3); } 50% { box-shadow: 0 0 20px rgba(102,126,234,0.6); } }
+    .spin { animation: spin 1s linear infinite; display: inline-block; }
+    .pulse { animation: pulse 2s ease-in-out infinite; }
+    .fade-in-up { animation: fadeInUp 0.4s ease-out both; }
+
+    /* ── Summary bar ── */
+    .summary-bar { background: rgba(255,255,255,0.03); border-radius: 16px; padding: 1.25rem 1.5rem; border: 1px solid rgba(255,255,255,0.06); overflow: visible; position: relative; z-index: 10; }
+    .summary-stat { text-align: center; }
+    .summary-stat .stat-value { font-size: 1.75rem; font-weight: 800; line-height: 1; }
+    .summary-stat .stat-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.45); margin-top: 0.25rem; }
+
+    /* ── Search bar ── */
+    .search-container { position: relative; }
+    .search-container .form-control { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding-left: 2.5rem; color: #fff; transition: all 0.3s; }
+    .search-container .form-control:focus { background: rgba(255,255,255,0.1); border-color: rgba(102,126,234,0.5); box-shadow: 0 0 0 3px rgba(102,126,234,0.15); }
+    .search-container .search-icon { position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); color: rgba(255,255,255,0.35); pointer-events: none; }
+    .search-container .search-clear { position: absolute; right: 0.85rem; top: 50%; transform: translateY(-50%); color: rgba(255,255,255,0.35); cursor: pointer; display: none; }
+    .search-container .search-clear:hover { color: #fff; }
+    .result-count { font-size: 0.8rem; color: rgba(255,255,255,0.4); }
+
+    /* ── Firewall cards ── */
+    .fw-card { border-radius: 16px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.04); backdrop-filter: blur(12px); transition: all 0.35s cubic-bezier(0.4,0,0.2,1); cursor: pointer; overflow: hidden; }
+    .fw-card:hover { transform: translateY(-6px); border-color: rgba(102,126,234,0.4); box-shadow: 0 12px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(102,126,234,0.2); }
+    .fw-card.drift { border-left: 3px solid #dc3545; }
+    .fw-card.healthy { border-left: 3px solid #198754; }
+
+    /* ── Drift / Match watermark indicators ── */
+    .fw-card.drift { position: relative; }
+    .fw-card.drift::before {
+        content: '✕';
+        position: absolute;
+        top: 50%; left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 8rem;
+        font-weight: 900;
+        color: rgba(220, 53, 69, 0.07);
+        pointer-events: none;
+        z-index: 0;
+        line-height: 1;
+    }
+    .fw-card.healthy { position: relative; }
+    .fw-card.healthy::before {
+        content: '✓';
+        position: absolute;
+        top: 50%; left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 8rem;
+        font-weight: 900;
+        color: rgba(25, 135, 84, 0.07);
+        pointer-events: none;
+        z-index: 0;
+        line-height: 1;
+    }
+    .fw-card > * { position: relative; z-index: 1; }
+
+    .fw-card-header { padding: 1rem 1.25rem 0.75rem; display: flex; align-items: center; gap: 0.75rem; }
+    .fw-avatar { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1rem; flex-shrink: 0; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; }
+    .fw-name { font-weight: 700; font-size: 1.05rem; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fw-host { font-size: 0.78rem; color: rgba(255,255,255,0.45); font-family: 'SF Mono', 'Fira Code', monospace; }
+
+    .fw-card-body { padding: 0 1.25rem 1rem; }
+
+    /* ── Status pills ── */
+    .status-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
+    .status-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.6rem; border-radius: 20px; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.02em; background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.55); transition: all 0.3s; }
+    .status-pill.active { background: rgba(25,135,84,0.15); color: #38ef7d; }
+    .status-pill.inactive { background: rgba(108,117,125,0.15); color: rgba(255,255,255,0.35); }
+    .status-pill.danger { background: rgba(220,53,69,0.15); color: #ff6b6b; }
+    .status-pill.warning { background: rgba(255,193,7,0.15); color: #ffc107; }
+    .status-pill i { font-size: 0.65rem; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .dot-green { background: #38ef7d; box-shadow: 0 0 6px rgba(56,239,125,0.5); }
+    .dot-red { background: #ff6b6b; box-shadow: 0 0 6px rgba(255,107,107,0.5); }
+    .dot-yellow { background: #ffc107; box-shadow: 0 0 6px rgba(255,193,7,0.5); }
+    .dot-gray { background: rgba(255,255,255,0.25); }
+    .dot-pulse { animation: pulse 2s ease-in-out infinite; }
+
+    /* ── Connectivity row ── */
+    .conn-row { display: flex; gap: 1rem; margin-bottom: 0.5rem; }
+    .conn-item { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; color: rgba(255,255,255,0.5); }
+    .conn-item .badge { font-size: 0.68rem; padding: 0.2rem 0.5rem; }
+
+    /* ── Meta row ── */
+    .fw-meta { display: flex; justify-content: space-between; align-items: center; padding: 0.6rem 1.25rem; background: rgba(255,255,255,0.02); border-top: 1px solid rgba(255,255,255,0.05); font-size: 0.72rem; color: rgba(255,255,255,0.35); }
+
+    /* ── Dropdown ── */
+    .fw-menu-btn { background: none; border: none; color: rgba(255,255,255,0.4); padding: 0.25rem; border-radius: 8px; transition: all 0.2s; }
+    .fw-menu-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+
+    /* ── Empty state ── */
+    .empty-state { text-align: center; padding: 4rem 2rem; }
+    .empty-state i { font-size: 4rem; color: rgba(255,255,255,0.1); margin-bottom: 1.5rem; }
+
+    /* ── No results ── */
+    .no-results { display: none; text-align: center; padding: 3rem; color: rgba(255,255,255,0.35); }
+    .no-results i { font-size: 2.5rem; margin-bottom: 1rem; display: block; }
+
+    /* ── Filter pills ── */
+    .filter-pills { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .filter-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 600; background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.5); border: 1px solid rgba(255,255,255,0.08); cursor: pointer; transition: all 0.25s; user-select: none; }
+    .filter-pill:hover { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.8); }
+    .filter-pill.active { background: rgba(102,126,234,0.2); color: #a5b4fc; border-color: rgba(102,126,234,0.4); }
+    .filter-pill .filter-count { background: rgba(255,255,255,0.1); padding: 0.1rem 0.4rem; border-radius: 10px; font-size: 0.65rem; min-width: 1.2rem; text-align: center; }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- ── Summary Bar ── -->
+<div class="summary-bar mb-4 fade-in-up">
+    <div class="row g-3 align-items-center">
+        <div class="col-auto">
+            <img src="/assets/logo.svg" alt="Logo" height="36" class="me-2" style="opacity:0.85;">
+        </div>
+        <div class="col">
+            <div class="d-flex align-items-baseline gap-2">
+                <h4 class="mb-0 fw-bold" style="color:#fff;">Firewalls</h4>
+                <span class="text-muted" style="font-size:0.8rem;" id="fwCountLabel">{{ firewalls|length }} managed</span>
+            </div>
+        </div>
+        <div class="col-auto d-none d-md-flex gap-4">
+            <div class="summary-stat"><div class="stat-value text-success" id="sumOnline">—</div><div class="stat-label">Online</div></div>
+            <div class="summary-stat"><div class="stat-value text-danger" id="sumOffline">—</div><div class="stat-label">Offline</div></div>
+            <div class="summary-stat"><div class="stat-value" style="color:#667eea;" id="sumMonitoring">—</div><div class="stat-label">Monitoring</div></div>
+            <div class="summary-stat"><div class="stat-value text-warning" id="sumDrift">—</div><div class="stat-label">Drift</div></div>
+        </div>
+        <div class="col-auto d-flex gap-2 flex-wrap">
+            <div class="dropdown" style="position:static;">
+                <button class="btn btn-outline-light btn-sm dropdown-toggle" data-bs-toggle="dropdown" data-bs-display="static" style="border-color:rgba(255,255,255,0.15);">
+                    <i class="bi bi-lightning-charge me-1"></i>Bulk Actions
+                </button>
+                <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-end" style="min-width:240px; z-index:1050; max-height:80vh; overflow-y:auto;">
+                    <li><h6 class="dropdown-header">Monitoring</h6></li>
+                    <li><a class="dropdown-item" href="javascript:void(0)" onclick="event.stopPropagation(); confirmBulk('mon-start')"><i class="bi bi-play-circle me-2 text-success"></i>Start All Monitoring</a></li>
+                    <li><a class="dropdown-item" href="javascript:void(0)" onclick="event.stopPropagation(); confirmBulk('mon-stop')"><i class="bi bi-stop-circle me-2 text-danger"></i>Stop All Monitoring</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><h6 class="dropdown-header">Enforcement</h6></li>
+                    <li><a class="dropdown-item" href="javascript:void(0)" onclick="event.stopPropagation(); confirmBulk('enf-on')"><i class="bi bi-shield-check me-2 text-success"></i>Enable All Enforcement</a></li>
+                    <li><a class="dropdown-item" href="javascript:void(0)" onclick="event.stopPropagation(); confirmBulk('enf-off')"><i class="bi bi-shield-x me-2 text-warning"></i>Disable All Enforcement</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><h6 class="dropdown-header">Baseline</h6></li>
+                    <li><a class="dropdown-item" href="javascript:void(0)" onclick="event.stopPropagation(); confirmBulk('baseline')"><i class="bi bi-archive me-2 text-info"></i>Capture All Baselines</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><h6 class="dropdown-header">Scanning</h6></li>
+                    <li><a class="dropdown-item" href="javascript:void(0)" onclick="event.stopPropagation(); confirmBulk('scan')"><i class="bi bi-search me-2 text-primary"></i>Scan All Now</a></li>
+                </ul>
+            </div>
+            <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addFirewallModal">
+                <i class="bi bi-plus-lg me-1"></i>Add Firewall
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ── Search & Filters ── -->
+<div class="row mb-3 fade-in-up" style="animation-delay:0.1s;">
+    <div class="col-md-6 col-lg-4">
+        <div class="search-container">
+            <i class="bi bi-search search-icon"></i>
+            <input type="text" class="form-control" id="fwSearch" placeholder="Search firewalls..." autocomplete="off">
+            <i class="bi bi-x-lg search-clear" id="fwSearchClear" onclick="clearSearch()"></i>
+        </div>
+    </div>
+    <div class="col-md-6 col-lg-8 d-flex align-items-center justify-content-end gap-3 flex-wrap">
+        <div class="filter-pills" id="filterPills">
+            <span class="filter-pill active" data-filter="all" onclick="setFilter('all')">All <span class="filter-count" id="fc-all">0</span></span>
+            <span class="filter-pill" data-filter="monitoring" onclick="setFilter('monitoring')"><i class="bi bi-eye"></i> Monitoring <span class="filter-count" id="fc-monitoring">0</span></span>
+            <span class="filter-pill" data-filter="drift" onclick="setFilter('drift')"><i class="bi bi-exclamation-triangle"></i> Drift <span class="filter-count" id="fc-drift">0</span></span>
+            <span class="filter-pill" data-filter="offline" onclick="setFilter('offline')"><i class="bi bi-wifi-off"></i> Offline <span class="filter-count" id="fc-offline">0</span></span>
+            <span class="filter-pill" data-filter="healthy" onclick="setFilter('healthy')"><i class="bi bi-check-circle"></i> Healthy <span class="filter-count" id="fc-healthy">0</span></span>
+        </div>
+        <div class="form-check form-switch mb-0" style="font-size:0.8rem;">
+            <input class="form-check-input" type="checkbox" id="liveStatusToggle" onchange="toggleLiveStatus(this.checked)">
+            <label class="form-check-label" for="liveStatusToggle" style="color:rgba(255,255,255,0.5); cursor:pointer;">
+                Live Status Check
+                <span class="text-muted" data-bs-toggle="tooltip" data-bs-placement="left"
+                      title="Tests a live connection to each firewall on page load. Can overwhelm firewalls if many users access the dashboard.">
+                    <i class="bi bi-question-circle" style="font-size:0.7rem;"></i>
+                </span>
+            </label>
+        </div>
+        <span class="result-count" id="resultCount"></span>
+    </div>
+</div>
+
+{% if firewalls %}
+<!-- ── Firewall Grid ── -->
+<div class="row g-3" id="fwGrid">
+    {% for fw in firewalls %}
+    <div class="col-md-6 col-xl-4 col-xxl-3 fw-col fade-in-up" style="animation-delay:{{ loop.index0 * 0.05 }}s;"
+         data-fw-id="{{ fw.id }}" data-fw-name="{{ fw.name|lower }}" data-fw-host="{{ fw.host|lower }}" data-fw-notes="{{ (fw.notes or '')|lower }}">
+        <div class="fw-card" id="card-{{ fw.id }}" onclick="window.location.href='/fw/{{ fw.id }}/'">
+            <div class="fw-card-header">
+                <div class="fw-avatar">{{ fw.name[:2]|upper }}</div>
+                <div style="min-width:0; flex:1;">
+                    <div class="fw-name">{{ fw.name }}</div>
+                    <div class="fw-host">{{ fw.host | replace('https://', '') | replace('http://', '') }}</div>
+                </div>
+                <div class="dropdown" onclick="event.stopPropagation()">
+                    <button class="fw-menu-btn" data-bs-toggle="dropdown"><i class="bi bi-three-dots-vertical"></i></button>
+                    <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-end">
+                        <li><a class="dropdown-item" href="/fw/{{ fw.id }}/"><i class="bi bi-speedometer2 me-2"></i>Dashboard</a></li>
+                        <li><a class="dropdown-item" href="/fw/{{ fw.id }}/settings"><i class="bi bi-gear me-2"></i>Settings</a></li>
+                        <li><a class="dropdown-item" href="/fw/{{ fw.id }}/baseline"><i class="bi bi-archive me-2"></i>Baselines</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" href="#" onclick="editFirewall('{{ fw.id }}', '{{ fw.name }}', '{{ fw.notes }}')"><i class="bi bi-pencil me-2"></i>Edit</a></li>
+                        <li><a class="dropdown-item text-danger" href="#" onclick="confirmRemoveFirewall('{{ fw.id }}', '{{ fw.name }}')"><i class="bi bi-trash me-2"></i>Remove</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="fw-card-body">
+                <!-- Status pills (populated by JS) -->
+                <div class="status-row" id="pills-{{ fw.id }}">
+                    <span class="status-pill" id="pill-mon-{{ fw.id }}"><span class="dot dot-gray"></span> Monitoring</span>
+                    <span class="status-pill" id="pill-enf-{{ fw.id }}"><span class="dot dot-gray"></span> Enforcement</span>
+                    <span class="status-pill" id="pill-base-{{ fw.id }}"><span class="dot dot-gray"></span> Baseline</span>
+                </div>
+                <!-- Connectivity -->
+                <div class="conn-row">
+                    <div class="conn-item"><i class="bi bi-globe2"></i> HTTP <span class="badge bg-secondary" id="http-{{ fw.id }}">…</span></div>
+                    <div class="conn-item"><i class="bi bi-terminal"></i> SSH <span class="badge bg-secondary" id="ssh-{{ fw.id }}">…</span></div>
+                </div>
+                {% if fw.notes %}
+                <div style="font-size:0.75rem; color:rgba(255,255,255,0.35); margin-top:0.25rem;"><i class="bi bi-sticky me-1"></i>{{ fw.notes }}</div>
+                {% endif %}
+                <!-- Live status check (only visible when enabled in global settings) -->
+                <div class="conn-row mt-2" id="live-status-{{ fw.id }}" style="display:none;">
+                    <div class="conn-item"><i class="bi bi-activity"></i> Live <span class="badge bg-secondary" id="live-{{ fw.id }}">…</span></div>
+                </div>
+            </div>
+            <div class="fw-meta">
+                <span><i class="bi bi-fingerprint me-1"></i>{{ fw.id }}</span>
+                <span id="scan-time-{{ fw.id }}"></span>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- No results message -->
+<div class="no-results" id="noResults">
+    <i class="bi bi-search"></i>
+    <div>No firewalls match your search</div>
+</div>
+
+{% else %}
+<div class="empty-state fade-in-up">
+    <i class="bi bi-hdd-rack d-block"></i>
+    <h3 class="text-muted mb-2">No firewalls configured</h3>
+    <p class="text-muted mb-4">Add your first pfSense firewall to get started.</p>
+    <button class="btn btn-primary btn-lg" data-bs-toggle="modal" data-bs-target="#addFirewallModal">
+        <i class="bi bi-plus-circle me-1"></i>Add Firewall
+    </button>
+</div>
+{% endif %}
+
+
+<!-- ══════════ Add Firewall Modal ══════════ -->
+<div class="modal fade" id="addFirewallModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content bg-dark" style="border-radius:16px; border:1px solid rgba(255,255,255,0.1);">
+            <div class="modal-header" style="border-bottom:1px solid rgba(255,255,255,0.08);">
+                <h5 class="modal-title"><i class="bi bi-plus-circle me-2"></i>Add Firewall</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="addFirewallForm">
+                    <div class="mb-3">
+                        <label for="fw_name" class="form-label fw-bold"><i class="bi bi-tag me-1"></i>Display Name</label>
+                        <input type="text" class="form-control" id="fw_name" placeholder="e.g. Office Firewall" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="fw_host" class="form-label fw-bold"><i class="bi bi-router me-1"></i>PFSense IP / Hostname</label>
+                        <input type="text" class="form-control" id="fw_host" placeholder="192.168.1.1" required>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="fw_username" class="form-label fw-bold"><i class="bi bi-person me-1"></i>Username</label>
+                            <input type="text" class="form-control" id="fw_username" placeholder="admin" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="fw_password" class="form-label fw-bold"><i class="bi bi-key me-1"></i>Password</label>
+                            <input type="password" class="form-control" id="fw_password" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="fw_notes" class="form-label fw-bold"><i class="bi bi-sticky me-1"></i>Notes (optional)</label>
+                        <input type="text" class="form-control" id="fw_notes" placeholder="e.g. Main office, Branch #2">
+                    </div>
+                    <div id="addFwResult" class="mb-3"></div>
+                </form>
+            </div>
+            <div class="modal-footer" style="border-top:1px solid rgba(255,255,255,0.08);">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-outline-secondary" id="testFwBtn" onclick="testNewFirewall()"><i class="bi bi-plug me-1"></i>Test</button>
+                <button type="button" class="btn btn-primary" id="addFwBtn" onclick="addFirewall()"><i class="bi bi-plus-circle me-1"></i>Add</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════ Edit Firewall Modal ══════════ -->
+<div class="modal fade" id="editFirewallModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark" style="border-radius:16px; border:1px solid rgba(255,255,255,0.1);">
+            <div class="modal-header" style="border-bottom:1px solid rgba(255,255,255,0.08);">
+                <h5 class="modal-title"><i class="bi bi-pencil me-2"></i>Edit Firewall</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="edit_fw_id">
+                <div class="mb-3"><label for="edit_fw_name" class="form-label fw-bold">Display Name</label><input type="text" class="form-control" id="edit_fw_name" required></div>
+                <div class="mb-3"><label for="edit_fw_notes" class="form-label fw-bold">Notes</label><input type="text" class="form-control" id="edit_fw_notes"></div>
+            </div>
+            <div class="modal-footer" style="border-top:1px solid rgba(255,255,255,0.08);">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="saveFirewallEdit()"><i class="bi bi-save me-1"></i>Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════ Remove Firewall Modal ══════════ -->
+<div class="modal fade" id="removeFirewallModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark" style="border-radius:16px; border:1px solid rgba(255,255,255,0.1);">
+            <div class="modal-header border-danger" style="border-bottom:1px solid rgba(220,53,69,0.3);">
+                <h5 class="modal-title text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Remove Firewall</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Are you sure you want to remove <span id="remove_fw_name" class="fw-bold"></span>?</p>
+                <p class="text-danger small">This will delete all baselines, logs, and settings for this firewall.</p>
+                <input type="hidden" id="remove_fw_id">
+            </div>
+            <div class="modal-footer" style="border-top:1px solid rgba(255,255,255,0.08);">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="removeFirewall()"><i class="bi bi-trash me-1"></i>Remove</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════ Bulk Confirmation Modal ══════════ -->
+<div class="modal fade" id="bulkConfirmModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark" style="border-radius:16px; border:1px solid rgba(255,255,255,0.1);">
+            <div class="modal-header" style="border-bottom:1px solid rgba(255,255,255,0.08);">
+                <h5 class="modal-title" id="bulkConfirmTitle"><i class="bi bi-exclamation-triangle me-2 text-warning"></i>Confirm Bulk Action</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p id="bulkConfirmMsg" class="mb-2"></p>
+                <p class="text-warning small mb-0"><i class="bi bi-info-circle me-1"></i>This will affect <span class="fw-bold" id="bulkFwCount">all</span> registered firewalls.</p>
+            </div>
+            <div class="modal-footer" style="border-top:1px solid rgba(255,255,255,0.08);">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn" id="bulkConfirmBtn" onclick="executeBulkAction()">Confirm</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════ Bulk Progress Toast ══════════ -->
+<div class="position-fixed bottom-0 end-0 p-3" style="z-index:1090;">
+    <div id="bulkToast" class="toast align-items-center border-0" role="alert" style="background:rgba(30,30,40,0.95); border:1px solid rgba(255,255,255,0.1); border-radius:12px; min-width:320px;">
+        <div class="d-flex">
+            <div class="toast-body" id="bulkToastBody" style="color:#fff;"></div>
+            <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ══════════════════════════════════════════════════════════════════════
+// State
+// ══════════════════════════════════════════════════════════════════════
+const FW_IDS = [{% for fw in firewalls %}'{{ fw.id }}'{% if not loop.last %},{% endif %}{% endfor %}];
+let _statusCache = {};
+let _healthCache = {};
+let _pendingBulkAction = null;
+let _activeFilter = 'all';
+
+const BULK_ACTIONS = {
+    'mon-start':  { title: 'Start All Monitoring', msg: 'This will start configuration monitoring on every firewall. Engines will be created and scanning will begin.', btn: 'Start All', btnClass: 'btn-success', url: '/api/bulk/monitoring/start', method: 'POST', body: null },
+    'mon-stop':   { title: 'Stop All Monitoring', msg: 'This will stop monitoring and disable enforcement on every firewall.', btn: 'Stop All', btnClass: 'btn-danger', url: '/api/bulk/monitoring/stop', method: 'POST', body: null },
+    'enf-on':     { title: 'Enable All Enforcement', msg: 'This will enable enforcement mode on all firewalls that have monitoring active. Firewalls without monitoring will be skipped.', btn: 'Enable All', btnClass: 'btn-success', url: '/api/bulk/enforcement', method: 'POST', body: { enabled: true } },
+    'enf-off':    { title: 'Disable All Enforcement', msg: 'This will disable enforcement mode on all firewalls.', btn: 'Disable All', btnClass: 'btn-warning', url: '/api/bulk/enforcement', method: 'POST', body: { enabled: false } },
+    'baseline':   { title: 'Capture All Baselines', msg: 'This will queue a baseline capture task for every firewall. Tasks will be processed by the task queue.', btn: 'Capture All', btnClass: 'btn-info', url: '/api/bulk/baseline/capture', method: 'POST', body: null },
+    'scan':       { title: 'Scan All Now', msg: 'This will queue a configuration scan for every firewall. Scans compare the current config against the active baseline and are processed through the task queue.', btn: 'Scan All', btnClass: 'btn-primary', url: '/api/bulk/scan', method: 'POST', body: null },
+};
+
+// ══════════════════════════════════════════════════════════════════════
+// Bulk Operations
+// ══════════════════════════════════════════════════════════════════════
+function confirmBulk(actionKey) {
+    const action = BULK_ACTIONS[actionKey];
+    if (!action) return;
+    _pendingBulkAction = actionKey;
+    document.getElementById('bulkConfirmTitle').innerHTML = '<i class="bi bi-exclamation-triangle me-2 text-warning"></i>' + action.title;
+    document.getElementById('bulkConfirmMsg').textContent = action.msg;
+    document.getElementById('bulkFwCount').textContent = FW_IDS.length;
+    const btn = document.getElementById('bulkConfirmBtn');
+    btn.className = 'btn ' + action.btnClass;
+    btn.textContent = action.btn;
+    new bootstrap.Modal(document.getElementById('bulkConfirmModal')).show();
+}
+
+function executeBulkAction() {
+    const actionKey = _pendingBulkAction;
+    const action = BULK_ACTIONS[actionKey];
+    if (!action) return;
+    _pendingBulkAction = null;
+
+    bootstrap.Modal.getInstance(document.getElementById('bulkConfirmModal')).hide();
+
+    const toastEl = document.getElementById('bulkToast');
+    const toastBody = document.getElementById('bulkToastBody');
+    toastBody.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>' + action.title + '…';
+    const toast = bootstrap.Toast.getOrCreateInstance(toastEl, { autohide: false });
+    toast.show();
+
+    const opts = { method: action.method };
+    if (action.body) {
+        opts.headers = { 'Content-Type': 'application/json' };
+        opts.body = JSON.stringify(action.body);
+    }
+
+    fetch(action.url, opts)
+        .then(r => {
+            if (!r.ok) throw new Error('Server returned ' + r.status);
+            return r.json();
+        })
+        .then(data => {
+            let parts = [];
+            if (data.started !== undefined) parts.push(data.started + ' started');
+            if (data.queued !== undefined) parts.push(data.queued + ' queued');
+            if (data.stopped !== undefined) parts.push(data.stopped + ' stopped');
+            if (data.updated !== undefined) parts.push(data.updated + ' updated');
+            if (data.skipped) parts.push(data.skipped + ' skipped');
+            if (data.failed) parts.push(data.failed + ' failed');
+            toastBody.innerHTML = '<i class="bi bi-check-circle me-2 text-success"></i>' + action.title + ' — ' + parts.join(', ');
+            setTimeout(() => toast.hide(), 5000);
+            fetchAllStatuses();
+            fetchHealthChecks();
+        })
+        .catch(err => {
+            toastBody.innerHTML = '<i class="bi bi-x-circle me-2 text-danger"></i>Error: ' + err.message;
+            setTimeout(() => toast.hide(), 6000);
+        });
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Search / Filter
+// ══════════════════════════════════════════════════════════════════════
+const searchInput = document.getElementById('fwSearch');
+const searchClear = document.getElementById('fwSearchClear');
+const resultCount = document.getElementById('resultCount');
+
+if (searchInput) {
+    searchInput.addEventListener('input', filterFirewalls);
+    searchInput.addEventListener('keydown', function(e) { if (e.key === 'Escape') clearSearch(); });
+}
+
+function filterFirewalls() {
+    const q = searchInput.value.trim().toLowerCase();
+    searchClear.style.display = q ? 'block' : 'none';
+    const cols = document.querySelectorAll('.fw-col');
+    let visible = 0;
+    cols.forEach(col => {
+        const name = col.dataset.fwName || '';
+        const host = col.dataset.fwHost || '';
+        const notes = col.dataset.fwNotes || '';
+        const id = col.dataset.fwId || '';
+        const matchSearch = !q || name.includes(q) || host.includes(q) || notes.includes(q) || id.includes(q);
+        const matchFilter = matchesActiveFilter(id);
+        const show = matchSearch && matchFilter;
+        col.style.display = show ? '' : 'none';
+        if (show) visible++;
+    });
+    const noRes = document.getElementById('noResults');
+    if (noRes) noRes.style.display = ((q || _activeFilter !== 'all') && visible === 0) ? 'block' : 'none';
+    resultCount.textContent = (q || _activeFilter !== 'all') ? (visible + ' of ' + cols.length + ' shown') : '';
+}
+
+function matchesActiveFilter(fwId) {
+    if (_activeFilter === 'all') return true;
+    const s = _statusCache[fwId] || {};
+    const h = _healthCache[fwId] || {};
+    switch (_activeFilter) {
+        case 'monitoring': return !!(s.config_monitoring_enabled && s.monitoring);
+        case 'drift': return s.baseline_match === false;
+        case 'offline': {
+            const httpUp = h.http && h.http.status === 'online';
+            const sshUp = h.ssh && h.ssh.status === 'online';
+            return (h.http || h.ssh) && !httpUp && !sshUp;
+        }
+        case 'healthy': return s.monitoring && s.baseline_match === true;
+        default: return true;
+    }
+}
+
+function setFilter(filter) {
+    _activeFilter = filter;
+    document.querySelectorAll('.filter-pill').forEach(p => {
+        p.classList.toggle('active', p.dataset.filter === filter);
+    });
+    filterFirewalls();
+}
+
+function updateFilterCounts() {
+    let counts = { all: FW_IDS.length, monitoring: 0, drift: 0, offline: 0, healthy: 0 };
+    FW_IDS.forEach(id => {
+        const s = _statusCache[id] || {};
+        const h = _healthCache[id] || {};
+        if (s.config_monitoring_enabled && s.monitoring) counts.monitoring++;
+        if (s.baseline_match === false) counts.drift++;
+        if (s.monitoring && s.baseline_match === true) counts.healthy++;
+        const httpUp = h.http && h.http.status === 'online';
+        const sshUp = h.ssh && h.ssh.status === 'online';
+        if ((h.http || h.ssh) && !httpUp && !sshUp) counts.offline++;
+    });
+    for (const [key, val] of Object.entries(counts)) {
+        const el = document.getElementById('fc-' + key);
+        if (el) el.textContent = val;
+    }
+}
+
+function clearSearch() {
+    searchInput.value = '';
+    searchClear.style.display = 'none';
+    filterFirewalls();
+    searchInput.focus();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Status Polling (rich data)
+// ══════════════════════════════════════════════════════════════════════
+function fetchAllStatuses() {
+    let pending = FW_IDS.length;
+    FW_IDS.forEach(fwId => {
+        fetch('/api/firewalls/' + fwId + '/status')
+            .then(r => r.json())
+            .then(data => { _statusCache[fwId] = data; renderCard(fwId); })
+            .catch(() => {})
+            .finally(() => { pending--; if (pending <= 0) updateSummary(); });
+    });
+}
+
+function renderCard(fwId) {
+    const s = _statusCache[fwId] || {};
+    const h = _healthCache[fwId] || {};
+    const card = document.getElementById('card-' + fwId);
+    if (!card) return;
+
+    // Card border accent
+    card.classList.remove('drift', 'healthy');
+    if (s.baseline_match === false) card.classList.add('drift');
+    else if (s.monitoring && s.baseline_match === true) card.classList.add('healthy');
+
+    // ── Monitoring pill ──
+    const pillMon = document.getElementById('pill-mon-' + fwId);
+    if (pillMon) {
+        if (s.config_monitoring_enabled && s.monitoring) {
+            pillMon.className = 'status-pill active';
+            pillMon.innerHTML = '<span class="dot dot-green dot-pulse"></span> Monitoring Active';
+        } else if (s.config_monitoring_enabled) {
+            pillMon.className = 'status-pill warning';
+            pillMon.innerHTML = '<span class="dot dot-yellow"></span> Monitoring Idle';
+        } else {
+            pillMon.className = 'status-pill inactive';
+            pillMon.innerHTML = '<span class="dot dot-gray"></span> Monitoring Disabled';
+        }
+    }
+
+    // ── Enforcement pill ──
+    const pillEnf = document.getElementById('pill-enf-' + fwId);
+    if (pillEnf) {
+        if (s.enforcement_enabled) {
+            pillEnf.className = 'status-pill active';
+            pillEnf.innerHTML = '<span class="dot dot-green"></span> Enforcement On';
+        } else {
+            pillEnf.className = 'status-pill inactive';
+            pillEnf.innerHTML = '<span class="dot dot-gray"></span> Enforcement Off';
+        }
+    }
+
+    // ── Baseline pill ──
+    const pillBase = document.getElementById('pill-base-' + fwId);
+    if (pillBase) {
+        if (s.baseline_match === true) {
+            pillBase.className = 'status-pill active';
+            pillBase.innerHTML = '<span class="dot dot-green"></span> Baseline Match';
+        } else if (s.baseline_match === false) {
+            pillBase.className = 'status-pill danger';
+            pillBase.innerHTML = '<span class="dot dot-red dot-pulse"></span> Baseline Drift';
+        } else {
+            pillBase.className = 'status-pill inactive';
+            pillBase.innerHTML = '<span class="dot dot-gray"></span> Baseline Unknown';
+        }
+    }
+
+    // ── HTTP / SSH badges ──
+    renderConnBadge('http-' + fwId, h.http);
+    renderConnBadge('ssh-' + fwId, h.ssh);
+
+    // ── Last scan time ──
+    const scanEl = document.getElementById('scan-time-' + fwId);
+    if (scanEl) {
+        if (s.last_scan_time) {
+            scanEl.innerHTML = '<i class="bi bi-clock-history me-1"></i>' + timeAgo(s.last_scan_time);
+        } else {
+            scanEl.textContent = '';
+        }
+    }
+}
+
+function renderConnBadge(elId, data) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!data) { el.className = 'badge bg-secondary'; el.textContent = '…'; return; }
+    if (data.status === 'online') { el.className = 'badge bg-success'; el.textContent = 'Online'; }
+    else if (data.status === 'offline' || data.status === 'error') { el.className = 'badge bg-danger'; el.textContent = 'Down'; }
+    else { el.className = 'badge bg-secondary'; el.textContent = 'Pending'; }
+}
+
+function timeAgo(iso) {
+    const d = new Date(iso);
+    const secs = Math.round((Date.now() - d.getTime()) / 1000);
+    if (secs < 10) return 'just now';
+    if (secs < 60) return secs + 's ago';
+    if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
+    if (secs < 86400) return Math.floor(secs / 3600) + 'h ago';
+    return d.toLocaleDateString();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Health Check Polling
+// ══════════════════════════════════════════════════════════════════════
+function fetchHealthChecks() {
+    fetch('/api/health-checks').then(r => r.json()).then(data => {
+        if (data.firewalls) {
+            for (const [fwId, checks] of Object.entries(data.firewalls)) {
+                _healthCache[fwId] = checks;
+                renderCard(fwId);
+            }
+        }
+        updateSummary();
+    }).catch(() => {});
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Summary Bar
+// ══════════════════════════════════════════════════════════════════════
+function updateSummary() {
+    let online = 0, offline = 0, monitoring = 0, drift = 0;
+    FW_IDS.forEach(id => {
+        const h = _healthCache[id] || {};
+        const s = _statusCache[id] || {};
+        const httpUp = h.http && h.http.status === 'online';
+        const sshUp = h.ssh && h.ssh.status === 'online';
+        if (httpUp || sshUp) online++; else if (h.http || h.ssh) offline++;
+        if (s.monitoring) monitoring++;
+        if (s.baseline_match === false) drift++;
+    });
+    const el = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    el('sumOnline', online);
+    el('sumOffline', offline);
+    el('sumMonitoring', monitoring);
+    el('sumDrift', drift);
+    updateFilterCounts();
+    filterFirewalls();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Live Status Check Toggle (separate from health checks, only when enabled)
+// ══════════════════════════════════════════════════════════════════════
+let _liveStatusEnabled = false;
+
+function loadLiveStatusSetting() {
+    fetch('/api/global-settings').then(r => r.json()).then(data => {
+        _liveStatusEnabled = !!data.status_check_enabled;
+        const toggle = document.getElementById('liveStatusToggle');
+        if (toggle) toggle.checked = _liveStatusEnabled;
+        if (_liveStatusEnabled) {
+            // Show live status rows and run the check
+            FW_IDS.forEach(id => {
+                const el = document.getElementById('live-status-' + id);
+                if (el) el.style.display = '';
+            });
+            fetchLiveStatuses();
+        }
+    }).catch(() => {});
+}
+
+function toggleLiveStatus(enabled) {
+    fetch('/api/global-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status_check_enabled: enabled })
+    }).then(r => r.json()).then(() => {
+        _liveStatusEnabled = enabled;
+        FW_IDS.forEach(id => {
+            const el = document.getElementById('live-status-' + id);
+            if (el) el.style.display = enabled ? '' : 'none';
+        });
+        if (enabled) fetchLiveStatuses();
+    }).catch(() => {});
+}
+
+function fetchLiveStatuses() {
+    if (!_liveStatusEnabled) return;
+    FW_IDS.forEach(fwId => {
+        const badge = document.getElementById('live-' + fwId);
+        if (!badge) return;
+        badge.className = 'badge bg-secondary';
+        badge.textContent = 'Checking…';
+        fetch('/api/firewalls/' + fwId + '/live-check')
+            .then(r => r.json())
+            .then(data => {
+                if (data.connected) {
+                    badge.className = 'badge bg-success';
+                    badge.textContent = 'Connected';
+                } else {
+                    badge.className = 'badge bg-danger';
+                    badge.textContent = 'Unreachable';
+                }
+            })
+            .catch(() => {
+                badge.className = 'badge bg-danger';
+                badge.textContent = 'Error';
+            });
+    });
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// Polling loop
+// ══════════════════════════════════════════════════════════════════════
+loadLiveStatusSetting();
+fetchAllStatuses();
+fetchHealthChecks();
+setInterval(fetchAllStatuses, 15000);
+setInterval(fetchHealthChecks, 15000);
+
+// ══════════════════════════════════════════════════════════════════════
+// CRUD
+// ══════════════════════════════════════════════════════════════════════
+function testNewFirewall() {
+    const btn = document.getElementById('testFwBtn');
+    const result = document.getElementById('addFwResult');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing...'; result.innerHTML = '';
+    fetch('/api/firewalls/test', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host: document.getElementById('fw_host').value, username: document.getElementById('fw_username').value, password: document.getElementById('fw_password').value })
+    }).then(r => r.json()).then(data => {
+        result.innerHTML = data.success ? '<div class="alert alert-success mb-0"><i class="bi bi-check-circle me-2"></i>Connection successful!</div>' : '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + data.error + '</div>';
+        btn.disabled = false; btn.innerHTML = '<i class="bi bi-plug me-1"></i>Test';
+    }).catch(err => { result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-plug me-1"></i>Test'; });
+}
+
+function addFirewall() {
+    const btn = document.getElementById('addFwBtn');
+    const result = document.getElementById('addFwResult');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Adding...';
+    fetch('/api/firewalls/add', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: document.getElementById('fw_name').value, host: document.getElementById('fw_host').value, username: document.getElementById('fw_username').value, password: document.getElementById('fw_password').value, notes: document.getElementById('fw_notes').value })
+    }).then(r => r.json()).then(data => {
+        if (data.success) window.location.reload();
+        else { result.innerHTML = '<div class="alert alert-danger mb-0"><i class="bi bi-x-circle me-2"></i>' + data.error + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Add'; }
+    }).catch(err => { result.innerHTML = '<div class="alert alert-danger mb-0">' + err + '</div>'; btn.disabled = false; btn.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Add'; });
+}
+
+function editFirewall(id, name, notes) {
+    event.stopPropagation();
+    document.getElementById('edit_fw_id').value = id;
+    document.getElementById('edit_fw_name').value = name;
+    document.getElementById('edit_fw_notes').value = notes;
+    new bootstrap.Modal(document.getElementById('editFirewallModal')).show();
+}
+
+function saveFirewallEdit() {
+    const id = document.getElementById('edit_fw_id').value;
+    fetch('/api/firewalls/' + id + '/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: document.getElementById('edit_fw_name').value, notes: document.getElementById('edit_fw_notes').value }) })
+    .then(r => r.json()).then(data => { if (data.success) window.location.reload(); else alert('Error: ' + data.error); });
+}
+
+function confirmRemoveFirewall(id, name) {
+    event.stopPropagation();
+    document.getElementById('remove_fw_id').value = id;
+    document.getElementById('remove_fw_name').textContent = name;
+    new bootstrap.Modal(document.getElementById('removeFirewallModal')).show();
+}
+
+function removeFirewall() {
+    const id = document.getElementById('remove_fw_id').value;
+    fetch('/api/firewalls/' + id + '/remove', { method: 'POST' })
+    .then(r => r.json()).then(data => { if (data.success) window.location.reload(); else alert('Error: ' + data.error); });
+}
+
+// Initialize Bootstrap tooltips
+document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el));
+</script>
+{% endblock %}

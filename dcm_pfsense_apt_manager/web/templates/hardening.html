@@ -1,0 +1,2098 @@
+{% extends "base.html" %}
+
+{% block title %}APT Hardening - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<style>
+    /* Hardening page styles */
+</style>
+<div class="row">
+    <div class="col-12">
+        <h1 class="mb-4">
+            <i class="bi bi-shield-lock me-2"></i>
+            APT Hardening
+        </h1>
+        <div class="alert alert-warning">
+            <i class="bi bi-exclamation-triangle me-2"></i>
+            <strong>Purpose:</strong> Detect backdoors and persistence mechanisms. Assume the firewall may be compromised.
+        </div>
+    </div>
+</div>
+
+<!-- Tab Navigation -->
+<ul class="nav nav-tabs nav-fill mb-4" id="hardeningTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="firewall-tab" data-bs-toggle="tab" data-bs-target="#firewall" type="button" role="tab">
+            <i class="bi bi-shield-exclamation me-2"></i>
+            <span class="d-none d-md-inline">Firewall Rule Abuse</span>
+            <span class="d-md-none">Firewall</span>
+            <span class="badge bg-danger ms-2">Critical</span>
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="php-tab" data-bs-toggle="tab" data-bs-target="#php" type="button" role="tab">
+            <i class="bi bi-file-earmark-code me-2"></i>
+            <span class="d-none d-md-inline">PHP Backdoor Detection</span>
+            <span class="d-md-none">PHP</span>
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="gui-tab" data-bs-toggle="tab" data-bs-target="#gui" type="button" role="tab">
+            <i class="bi bi-gear me-2"></i>
+            <span class="d-none d-md-inline">GUI Hardening</span>
+            <span class="d-md-none">GUI</span>
+        </button>
+    </li>
+</ul>
+
+<!-- Tab Content -->
+<div class="tab-content" id="hardeningTabContent">
+
+    <!-- Tab 1: Firewall Rule Abuse Detection (Critical) -->
+    <div class="tab-pane fade show active" id="firewall" role="tabpanel">
+        <div class="alert alert-danger mb-4">
+            <i class="bi bi-exclamation-octagon me-2"></i>
+            <strong>Critical:</strong> Hidden firewall rules injected via pfctl bypass the GUI and can create persistent backdoors.
+            Rules visible in pfctl but NOT in the GUI indicate potential compromise.
+        </div>
+
+        <!-- HIDDEN RULES DETECTION - GUI vs PFCTL Comparison -->
+        <div class="card mb-4">
+            <div class="card-header bg-danger text-white">
+                <i class="bi bi-bug me-2"></i>
+                Hidden Rules Detection (GUI vs Kernel)
+                <span class="badge bg-dark ms-2">Critical</span>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-danger mb-3">
+                    <i class="bi bi-exclamation-octagon me-2"></i>
+                    <strong>How attackers hide rules:</strong> Rules can be injected directly via <code>pfctl</code> command, PHP backdoors, 
+                    or cron jobs. These rules are active in the kernel but <strong>invisible in the pfSense GUI</strong>.
+                    This check compares what the GUI shows vs what's actually running.
+                </div>
+                
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <button class="btn btn-danger btn-lg w-100" onclick="detectHiddenRules()">
+                            <i class="bi bi-search me-2"></i>Detect Hidden Rules
+                        </button>
+                        <div class="small text-muted mt-2">
+                            Compares GUI-configured rules against live pfctl rules
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <button class="btn btn-outline-warning w-100 mb-2" onclick="showRuleComparison()">
+                            <i class="bi bi-layout-split me-1"></i>Show Side-by-Side Comparison
+                        </button>
+                        <button class="btn btn-outline-info w-100" onclick="exportRuleAnalysis()">
+                            <i class="bi bi-download me-1"></i>Export Full Analysis
+                        </button>
+                    </div>
+                </div>
+                
+                <div id="hidden_rules_result" style="display: none;">
+                    <div id="hidden_rules_summary" class="mb-3"></div>
+                    <div class="row">
+                        <div class="col-12">
+                            <ul class="nav nav-tabs" id="ruleComparisonTabs">
+                                <li class="nav-item">
+                                    <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#hiddenRulesTab">
+                                        <i class="bi bi-eye-slash text-danger me-1"></i>Hidden Rules
+                                        <span class="badge bg-danger ms-1" id="hidden_count">0</span>
+                                    </button>
+                                </li>
+                                <li class="nav-item">
+                                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#suspiciousRulesTab">
+                                        <i class="bi bi-exclamation-triangle text-warning me-1"></i>Suspicious
+                                        <span class="badge bg-warning text-dark ms-1" id="suspicious_count">0</span>
+                                    </button>
+                                </li>
+                                <li class="nav-item">
+                                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#allPfctlRulesTab">
+                                        <i class="bi bi-list me-1"></i>All pfctl Rules
+                                    </button>
+                                </li>
+                            </ul>
+                            <div class="tab-content border border-top-0 p-3 rounded-bottom">
+                                <div class="tab-pane fade show active" id="hiddenRulesTab">
+                                    <pre class="bg-danger text-white p-3 rounded mb-0" id="hidden_rules_output" style="max-height: 400px; overflow-y: auto;">No hidden rules detected</pre>
+                                </div>
+                                <div class="tab-pane fade" id="suspiciousRulesTab">
+                                    <pre class="bg-warning text-dark p-3 rounded mb-0" id="suspicious_rules_output" style="max-height: 400px; overflow-y: auto;">No suspicious rules detected</pre>
+                                </div>
+                                <div class="tab-pane fade" id="allPfctlRulesTab">
+                                    <pre class="bg-black text-success p-3 rounded mb-0" id="all_pfctl_rules_output" style="max-height: 400px; overflow-y: auto;">Click "Detect Hidden Rules" to load</pre>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="alert alert-info mt-3 mb-0">
+                    <strong>What we check:</strong>
+                    <ul class="mb-0 mt-2">
+                        <li><strong>Hidden rules:</strong> Rules in pfctl that don't exist in GUI config</li>
+                        <li><strong>Suspicious patterns:</strong> <code>quick</code> keyword (bypasses other rules), unusual source IPs, backdoor ports</li>
+                        <li><strong>Hidden anchors:</strong> Non-standard anchors that could contain malicious rules</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Baseline Management -->
+        <div class="card mb-4">
+            <div class="card-header bg-secondary d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-database me-2"></i>Firewall Rules Baseline (pfctl snapshot)</span>
+                <span id="fw_baseline_info" class="small"></span>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small mb-3">
+                    <i class="bi bi-info-circle me-1"></i>
+                    This baseline captures the raw pfctl rules for comparison over time. Use "Hidden Rules Detection" above for GUI vs kernel comparison.
+                </p>
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-plus-circle me-2"></i>Create Baseline</h6>
+                        <p class="text-muted small">Capture current pfctl rules as trusted baseline.</p>
+                        <button class="btn btn-primary mb-2" onclick="createFirewallBaseline()">
+                            <i class="bi bi-camera me-1"></i>Create New Baseline
+                        </button>
+                        <div id="fw_baseline_status" class="mt-2"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-search me-2"></i>Compare Against Baseline</h6>
+                        <p class="text-muted small">Detect unauthorized rule changes since baseline.</p>
+                        <button class="btn btn-warning mb-2" onclick="compareFirewallBaseline()">
+                            <i class="bi bi-shield-check me-1"></i>Check for Changes
+                        </button>
+                        <button class="btn btn-outline-info mb-2" onclick="downloadFirewallBaseline()">
+                            <i class="bi bi-download me-1"></i>Download Baseline
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Baseline History -->
+                <div class="mt-3">
+                    <h6><i class="bi bi-clock-history me-2"></i>Baseline History</h6>
+                    <div id="fw_baseline_history" class="small">
+                        <span class="text-muted">Loading history...</span>
+                    </div>
+                </div>
+                
+                <div id="fw_baseline_result" class="mt-3" style="display: none;">
+                    <pre class="p-3 rounded" id="fw_baseline_output" style="max-height: 400px; overflow-y: auto;"></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hidden Anchors Detection -->
+        <div class="card mb-4">
+            <div class="card-header bg-warning text-dark">
+                <i class="bi bi-eye-slash me-2"></i>
+                Hidden Anchor Detection
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Anchors are sub-rulesets that can hide malicious rules. Non-pfSense anchors are suspicious.</p>
+                <button class="btn btn-warning mb-3" onclick="detectHiddenAnchors()">
+                    <i class="bi bi-search me-1"></i>Detect Hidden Anchors
+                </button>
+                <div id="hidden_anchors_result" style="display: none;">
+                    <pre class="p-3 rounded" id="hidden_anchors_output" style="max-height: 400px; overflow-y: auto;"></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Management Exposure Check -->
+        <div class="card mb-4">
+            <div class="card-header bg-danger text-white">
+                <i class="bi bi-shield-x me-2"></i>
+                Management Interface Exposure
+                <span class="badge bg-dark ms-2">Critical</span>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-danger mb-3">
+                    <i class="bi bi-exclamation-octagon me-2"></i>
+                    <strong>Critical:</strong> SSH and Web GUI should NEVER be accessible from WAN. Check if management is restricted to LAN only.
+                </div>
+                <button class="btn btn-danger mb-3" onclick="checkWANAccess()">
+                    <i class="bi bi-search me-1"></i>Check Management Exposure
+                </button>
+                <div id="wan_access_result" style="display: none;">
+                    <pre class="p-3 rounded" id="wan_access_output" style="max-height: 300px; overflow-y: auto;"></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live Rule Inspection -->
+        <div class="card mb-4">
+            <div class="card-header bg-dark">
+                <i class="bi bi-terminal me-2"></i>
+                Live Rule Inspection
+            </div>
+            <div class="card-body">
+                <div class="row mb-3">
+                    <div class="col-md-4">
+                        <button class="btn btn-outline-danger w-100 mb-2" onclick="checkPfctlRules()">
+                            <i class="bi bi-list-check me-1"></i>pfctl -sr (Rules)
+                        </button>
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-outline-warning w-100 mb-2" onclick="checkPfctlAnchors()">
+                            <i class="bi bi-diagram-3 me-1"></i>All Anchor Rules
+                        </button>
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-outline-info w-100 mb-2" onclick="checkPfctlStates()">
+                            <i class="bi bi-activity me-1"></i>pfctl -ss (States)
+                        </button>
+                    </div>
+                </div>
+                <div id="pfctl_result" style="display: none;">
+                    <pre class="bg-black text-success p-3 rounded" id="pfctl_output" style="max-height: 500px; overflow-y: auto;"></pre>
+                </div>
+                <div class="alert alert-info mt-3 mb-0">
+                    <strong>Red Flags:</strong>
+                    <code>quick</code> keyword (bypasses rules), unexpected source IPs, rules not in GUI
+                </div>
+            </div>
+        </div>
+
+        <!-- PFCTL Monitoring -->
+        <div class="card mb-4">
+            <div class="card-header bg-secondary">
+                <i class="bi bi-eye me-2"></i>
+                PFCTL Abuse Monitoring
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Enable process accounting to monitor pfctl command usage.</p>
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="enable_pfctl_monitoring" onchange="togglePfctlMonitoring()">
+                    <label class="form-check-label" for="enable_pfctl_monitoring">
+                        Enable PFCTL Monitoring (process accounting)
+                    </label>
+                </div>
+                <div id="pfctl_monitoring_status" class="mb-3"></div>
+                <button class="btn btn-outline-secondary" onclick="checkPfctlHistory()">
+                    <i class="bi bi-clock-history me-1"></i>View PFCTL Command History
+                </button>
+                <div id="pfctl_history_result" class="mt-3" style="display: none;">
+                    <pre class="bg-black text-warning p-3 rounded" id="pfctl_history_output" style="max-height: 300px; overflow-y: auto;"></pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 2: PHP Backdoor Detection -->
+    <div class="tab-pane fade" id="php" role="tabpanel">
+        <div class="alert alert-warning mb-4">
+            <i class="bi bi-exclamation-triangle me-2"></i>
+            <strong>Purpose:</strong> Detect modified or injected PHP files in the web interface that could be backdoors.
+        </div>
+
+        <!-- PHP Baseline Management -->
+        <div class="card mb-4">
+            <div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-file-earmark-code me-2"></i>PHP Files Baseline</span>
+                <span id="php_baseline_info" class="small"></span>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-plus-circle me-2"></i>Create PHP Baseline</h6>
+                        <p class="text-muted small">Hash all PHP files in /usr/local/www for integrity checking.</p>
+                        <button class="btn btn-primary mb-2" onclick="createPhpBaseline()">
+                            <i class="bi bi-camera me-1"></i>Create PHP Baseline
+                        </button>
+                        <button class="btn btn-outline-secondary mb-2" onclick="lockPhpBaseline()" title="Makes the baseline file immutable using chflags schg - prevents modification even by root">
+                            <i class="bi bi-lock me-1"></i>Lock Baseline
+                        </button>
+                        <div class="small text-muted mt-1">
+                            <i class="bi bi-info-circle me-1"></i>Lock makes the file immutable (chflags schg) - prevents tampering
+                        </div>
+                        <div id="php_baseline_status" class="mt-2"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-search me-2"></i>Check for Changes</h6>
+                        <p class="text-muted small">Compare current PHP files against baseline.</p>
+                        <button class="btn btn-warning mb-2" onclick="comparePhpBaseline()">
+                            <i class="bi bi-shield-check me-1"></i>Check PHP Integrity
+                        </button>
+                        <button class="btn btn-outline-info mb-2" onclick="downloadPhpBaseline()">
+                            <i class="bi bi-download me-1"></i>Download Baseline
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Baseline History -->
+                <div class="mt-3">
+                    <h6><i class="bi bi-clock-history me-2"></i>Baseline History</h6>
+                    <div id="php_baseline_history" class="small">
+                        <span class="text-muted">Loading history...</span>
+                    </div>
+                </div>
+                
+                <div id="php_baseline_result" class="mt-3" style="display: none;">
+                    <pre class="p-3 rounded" id="php_baseline_output" style="max-height: 500px; overflow-y: auto;"></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quick PHP Scan -->
+        <div class="card mb-4">
+            <div class="card-header bg-dark">
+                <i class="bi bi-search me-2"></i>
+                Quick PHP Scan
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Scan for suspicious PHP patterns without baseline.</p>
+                <button class="btn btn-outline-warning mb-3" onclick="scanSuspiciousPhp()">
+                    <i class="bi bi-bug me-1"></i>Scan for Suspicious PHP
+                </button>
+                <div id="php_scan_result" style="display: none;">
+                    <pre class="p-3 rounded" id="php_scan_output" style="max-height: 400px; overflow-y: auto;"></pre>
+                </div>
+                <div class="alert alert-info mt-3 mb-0">
+                    <strong>Checks for:</strong> eval(), base64_decode(), shell_exec(), system(), passthru(), recently modified files
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab 3: GUI Hardening -->
+    <div class="tab-pane fade" id="gui" role="tabpanel">
+        <div class="alert alert-info mb-4">
+            <i class="bi bi-info-circle me-2"></i>
+            <strong>Purpose:</strong> Harden the management interface and verify user accounts.
+        </div>
+
+        <!-- Advanced/Beta Features Toggle -->
+        <div class="card mb-4 border-warning">
+            <div class="card-header bg-warning text-dark">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="advanced_features_toggle" onchange="toggleAdvancedFeatures()">
+                    <label class="form-check-label" for="advanced_features_toggle">
+                        <i class="bi bi-gear-wide-connected me-1"></i>
+                        <strong>Show Advanced/Beta Features</strong>
+                    </label>
+                </div>
+            </div>
+            <div class="card-body py-2">
+                <small class="text-muted">
+                    <i class="bi bi-exclamation-triangle me-1"></i>
+                    Advanced features include kernel-level IP whitelist and blocklist. These are powerful tools that can lock you out if misconfigured.
+                </small>
+            </div>
+        </div>
+
+        <!-- Advanced Features Container (hidden by default) -->
+        <div id="advanced_features_container" style="display: none;">
+            <!-- Beta Warning Banner -->
+            <div class="alert alert-danger mb-4" id="beta_warning_banner">
+                <i class="bi bi-exclamation-octagon me-2"></i>
+                <strong>⚠️ BETA FEATURES</strong> - These features are experimental and can cause lockouts if misconfigured. Use with caution!
+            </div>
+
+        <!-- Management IP Whitelist (pfctl-level) -->
+        <div class="card mb-4">
+            <div class="card-header bg-success text-white">
+                <i class="bi bi-shield-check me-2"></i>
+                Management IP Whitelist (Kernel-Level Protection)
+                <span class="badge bg-dark ms-2">Recommended</span>
+                <span class="badge bg-warning text-dark ms-2">BETA</span>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-warning mb-3">
+                    <i class="bi bi-exclamation-triangle me-2"></i>
+                    <strong>Why kernel-level?</strong> GUI firewall rules can be bypassed by attackers using pfctl directly.
+                    This whitelist creates rules at the kernel level using a dedicated anchor, making them harder to bypass.
+                    <strong>Only whitelisted IPs can access SSH and Web GUI.</strong>
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-plus-circle me-2"></i>Add Whitelisted IP</h6>
+                        <div class="input-group mb-2">
+                            <input type="text" class="form-control" id="whitelist_ip" placeholder="IP Address (e.g., 192.168.1.100)">
+                            <button class="btn btn-success" onclick="addWhitelistIP()">
+                                <i class="bi bi-plus"></i> Add
+                            </button>
+                        </div>
+                        <div class="input-group mb-2">
+                            <input type="text" class="form-control" id="whitelist_cidr" placeholder="Or CIDR (e.g., 192.168.1.0/24)">
+                            <button class="btn btn-outline-success" onclick="addWhitelistCIDR()">
+                                <i class="bi bi-plus"></i> Add Range
+                            </button>
+                        </div>
+                        <div id="whitelist_add_status" class="small mt-1"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-list-check me-2"></i>Current Whitelist</h6>
+                        <div id="whitelist_current" class="mb-2">
+                            <span class="text-muted">Loading...</span>
+                        </div>
+                        <div class="btn-group">
+                            <button class="btn btn-outline-primary btn-sm" onclick="loadWhitelist()">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm" onclick="clearWhitelist()">
+                                <i class="bi bi-trash me-1"></i>Clear All
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <hr>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-shield-lock me-2"></i>Whitelist Status</h6>
+                        <div id="whitelist_status" class="mb-2">
+                            <span class="badge bg-secondary">Not Checked</span>
+                        </div>
+                        <div class="btn-group mb-2">
+                            <button class="btn btn-primary" onclick="enableWhitelist()">
+                                <i class="bi bi-shield-check me-1"></i>Enable
+                            </button>
+                            <button class="btn btn-outline-danger" onclick="disableWhitelist()">
+                                <i class="bi bi-shield-x me-1"></i>Disable
+                            </button>
+                            <button class="btn btn-outline-warning" onclick="rollbackWhitelist()" title="Emergency rollback - flush all whitelist rules">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i>Rollback
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-gear me-2"></i>Protected Ports</h6>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="protect_ssh" checked>
+                                    <label class="form-check-label" for="protect_ssh">SSH</label>
+                                </div>
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text">Port</span>
+                                    <input type="number" class="form-control" id="ssh_port" value="22" style="width: 70px;">
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="protect_webgui" checked>
+                                    <label class="form-check-label" for="protect_webgui">Web GUI</label>
+                                </div>
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text">Port</span>
+                                    <input type="number" class="form-control" id="webgui_port" value="443" style="width: 70px;">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="protect_custom_port">
+                            <label class="form-check-label" for="protect_custom_port">
+                                Custom: <input type="number" class="form-control form-control-sm d-inline-block" style="width: 70px;" id="custom_port" placeholder="8443">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="whitelist_result" class="mt-3" style="display: none;">
+                    <pre class="bg-black text-success p-3 rounded" id="whitelist_output" style="max-height: 300px; overflow-y: auto;"></pre>
+                </div>
+                
+                <div class="alert alert-danger mt-3 mb-0">
+                    <i class="bi bi-exclamation-octagon me-2"></i>
+                    <strong>Warning:</strong> Make sure your IP is whitelisted before enabling, or you will be locked out!
+                    The whitelist will auto-revert after 60 seconds if you don't confirm. Use the Rollback button for emergency recovery.
+                </div>
+            </div>
+        </div>
+
+        <!-- IP Blocklist - Simplified -->
+        <div class="card mb-4">
+            <div class="card-header bg-danger text-white">
+                <i class="bi bi-slash-circle me-2"></i>
+                IP Blocklist (Kernel-Level Blocking)
+                <span class="badge bg-dark ms-2">pfctl</span>
+            </div>
+            <div class="card-body">
+                <!-- Info Banner -->
+                <div class="alert alert-info mb-3">
+                    <i class="bi bi-info-circle me-2"></i>
+                    <strong>How it works:</strong> Blocks all traffic FROM and TO specified IPs using pfctl kernel-level rules. 
+                    Changes apply immediately to the firewall.
+                    <br><small class="text-muted mt-2">Supports: Single IPs (192.168.1.100), CIDR ranges (192.168.1.0/24), IPv6</small>
+                </div>
+                
+                <!-- Traffic Impact -->
+                <div class="row mb-4">
+                    <div class="col-md-6">
+                        <div class="card bg-dark border-warning">
+                            <div class="card-body">
+                                <h6 class="text-warning"><i class="bi bi-arrow-down me-2"></i>Incoming Traffic</h6>
+                                <p class="small mb-0">Blocks connections FROM blocked IPs to your firewall</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card bg-dark border-warning">
+                            <div class="card-body">
+                                <h6 class="text-warning"><i class="bi bi-arrow-up me-2"></i>Outgoing Traffic</h6>
+                                <p class="small mb-0">Blocks connections TO blocked IPs from your firewall</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Add IP Section -->
+                <div class="row mb-4">
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-plus-circle me-2"></i>Add IP to Block</h6>
+                        <div class="input-group mb-2">
+                            <input type="text" class="form-control" id="blocklist_ip_input" placeholder="192.168.1.100 or 192.168.1.0/24">
+                            <button class="btn btn-danger" onclick="addBlocklistIP()">
+                                <i class="bi bi-slash-circle me-1"></i>Block Now
+                            </button>
+                        </div>
+                        <div id="blocklist_add_status" class="small"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <h6><i class="bi bi-info-circle me-2"></i>Format Help</h6>
+                        <small class="text-muted">
+                            <strong>Single IP:</strong> 192.168.1.100<br>
+                            <strong>CIDR Range:</strong> 192.168.1.0/24<br>
+                            <strong>IPv6:</strong> 2001:db8::1 or 2001:db8::/32
+                        </small>
+                    </div>
+                </div>
+                
+                <!-- Currently Blocked IPs -->
+                <div class="row mb-4">
+                    <div class="col-12">
+                        <h6><i class="bi bi-shield-check me-2"></i>Currently Blocked IPs (Active on Firewall)</h6>
+                        <div id="firewall_blocklist_container" class="mb-3" style="max-height: 300px; overflow-y: auto;">
+                            <div class="text-muted text-center py-3">
+                                <i class="bi bi-hourglass-split"></i>
+                                <p>Loading...</p>
+                            </div>
+                        </div>
+                        <div class="btn-group">
+                            <button class="btn btn-outline-info btn-sm" onclick="loadFirewallBlocklist()">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm" onclick="clearAllBlocklist()">
+                                <i class="bi bi-trash me-1"></i>Clear All
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Operation Log -->
+                <div id="blocklist_operation_log" style="display: none;">
+                    <h6><i class="bi bi-terminal me-2"></i>Operation Log</h6>
+                    <pre class="bg-black text-success p-3 rounded" id="blocklist_log_output" style="max-height: 300px; overflow-y: auto;"></pre>
+                </div>
+                
+                <!-- Audit Log -->
+                <div class="mt-4">
+                    <h6><i class="bi bi-clock-history me-2"></i>Change History</h6>
+                    <div id="blocklist_audit_log" class="small" style="max-height: 200px; overflow-y: auto;">
+                        <span class="text-muted">Loading...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        </div><!-- End Advanced Features Container -->
+
+        <!-- GUI Rules/Aliases/Schedules -->
+        <div class="card mb-4">
+            <div class="card-header bg-secondary">
+                <i class="bi bi-list-ul me-2"></i>
+                Firewall Configuration Audit
+            </div>
+            <div class="card-body">
+                <p class="text-muted small">Review GUI-configured rules, aliases, and schedules. Ideally there should be minimal custom rules.</p>
+                <div class="row mb-3">
+                    <div class="col-md-4">
+                        <button class="btn btn-outline-primary w-100 mb-2" onclick="loadGUIRules()">
+                            <i class="bi bi-shield me-1"></i>View Rules
+                        </button>
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-outline-info w-100 mb-2" onclick="loadAliases()">
+                            <i class="bi bi-bookmark me-1"></i>View Aliases
+                        </button>
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-outline-warning w-100 mb-2" onclick="loadSchedules()">
+                            <i class="bi bi-clock me-1"></i>View Schedules
+                        </button>
+                    </div>
+                </div>
+                <div id="config_audit_result" style="display: none;">
+                    <pre class="bg-black text-success p-3 rounded" id="config_audit_output" style="max-height: 400px; overflow-y: auto;"></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Management Plane -->
+        <div class="card mb-4">
+            <div class="card-header bg-primary">
+                <i class="bi bi-gear me-2"></i>
+                Management Plane Settings
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-dark table-hover mb-0">
+                        <thead>
+                            <tr><th>Check</th><th>Status</th><th>Recommendation</th><th>Action</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><i class="bi bi-lock me-2"></i>HTTPS Enforcement</td>
+                                <td id="gui_status"><span class="badge bg-secondary">Not Checked</span></td>
+                                <td>Use HTTPS only, consider non-standard port</td>
+                                <td><button class="btn btn-sm btn-outline-primary" onclick="checkGUISettings()"><i class="bi bi-arrow-clockwise"></i></button></td>
+                            </tr>
+                            <tr>
+                                <td><i class="bi bi-terminal me-2"></i>SSH Status</td>
+                                <td id="ssh_status"><span class="badge bg-secondary">Not Checked</span></td>
+                                <td>Disable SSH unless actively needed</td>
+                                <td><button class="btn btn-sm btn-outline-primary" onclick="checkSSHStatus()"><i class="bi bi-arrow-clockwise"></i></button></td>
+                            </tr>
+                            <tr>
+                                <td><i class="bi bi-unlock me-2"></i>Anti-Lockout Rule</td>
+                                <td id="antilockout_status"><span class="badge bg-secondary">Not Checked</span></td>
+                                <td>Consider disabling after securing access</td>
+                                <td><button class="btn btn-sm btn-outline-primary" onclick="checkAntiLockout()"><i class="bi bi-arrow-clockwise"></i></button></td>
+                            </tr>
+                            <tr>
+                                <td><i class="bi bi-display me-2"></i>Console Menu</td>
+                                <td id="console_menu_status"><span class="badge bg-secondary">Not Checked</span></td>
+                                <td>Disable to prevent unauthorized shell access</td>
+                                <td><button class="btn btn-sm btn-outline-primary" onclick="checkConsoleMenu()"><i class="bi bi-arrow-clockwise"></i></button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- User Accounts -->
+        <div class="card mb-4">
+            <div class="card-header bg-danger text-white">
+                <i class="bi bi-people me-2"></i>
+                User Accounts Audit
+                <span class="badge bg-dark ms-2">High Priority</span>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-danger mb-3">
+                    <i class="bi bi-exclamation-octagon me-2"></i>
+                    <strong>Guidance:</strong> Delete ALL existing users and recreate only ONE admin account.
+                    Ensure no API keys, no certificates, and no extra privileges.
+                </div>
+                <button class="btn btn-danger mb-3" onclick="checkUserAccounts()">
+                    <i class="bi bi-search me-1"></i>Check User Accounts
+                </button>
+                <button class="btn btn-outline-warning mb-3 ms-2" onclick="checkSystemUsers()">
+                    <i class="bi bi-person-lines-fill me-1"></i>Check /etc/passwd
+                </button>
+                <div id="user_accounts_result" style="display: none;">
+                    <div class="table-responsive">
+                        <table class="table table-dark table-sm">
+                            <thead>
+                                <tr><th>Username</th><th>Full Name</th><th>Groups</th><th>API Keys</th><th>Certificates</th><th>Status</th></tr>
+                            </thead>
+                            <tbody id="users_tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div id="system_users_result" class="mt-3" style="display: none;">
+                    <h6><i class="bi bi-exclamation-triangle text-warning me-2"></i>Non-Standard System Users</h6>
+                    <div id="system_users_output"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SSH Hardening -->
+        <div class="card mb-4">
+            <div class="card-header bg-secondary">
+                <i class="bi bi-terminal me-2"></i>
+                SSH Hardening
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6>SSH Keys (Backdoor Check)</h6>
+                        <div class="btn-group mb-2">
+                            <button class="btn btn-outline-primary btn-sm" onclick="checkSSHKeys()">
+                                <i class="bi bi-search me-1"></i>Check Keys
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm" onclick="removeSSHKeys()">
+                                <i class="bi bi-trash me-1"></i>Remove All
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <h6>Crontab (Persistence Check)</h6>
+                        <button class="btn btn-outline-primary btn-sm mb-2" onclick="checkCrontab()">
+                            <i class="bi bi-search me-1"></i>Check Crontab
+                        </button>
+                    </div>
+                </div>
+                <div id="ssh_hardening_result" class="mt-3" style="display: none;">
+                    <pre class="bg-black text-success p-3 rounded" id="ssh_hardening_output" style="max-height: 300px; overflow-y: auto;"></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Root Password -->
+        <div class="card mb-4">
+            <div class="card-header bg-dark">
+                <i class="bi bi-key-fill me-2"></i>
+                Change Root Password
+            </div>
+            <div class="card-body">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <input type="password" class="form-control" id="new_root_password" placeholder="New password">
+                    </div>
+                    <div class="col-md-4">
+                        <input type="password" class="form-control" id="confirm_root_password" placeholder="Confirm password">
+                    </div>
+                    <div class="col-md-4">
+                        <button class="btn btn-danger" onclick="changeRootPassword()">
+                            <i class="bi bi-shield-lock me-1"></i>Change Password
+                        </button>
+                    </div>
+                </div>
+                <div id="root_password_result" class="mt-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<script>
+// Override fetch to automatically prefix API calls with the firewall scope
+(function() {
+    const _originalFetch = window.fetch;
+    window.fetch = function(url, options) {
+        if (typeof url === 'string' && url.startsWith('/api/')) {
+            const prefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+            if (prefix) {
+                url = prefix + url;
+            }
+        }
+        return _originalFetch.call(this, url, options);
+    };
+})();
+
+// Helper functions
+function setLoading(elementId, loading) {
+    const el = document.getElementById(elementId);
+    if (loading) el.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Checking...';
+}
+
+function setStatus(elementId, status, text) {
+    const el = document.getElementById(elementId);
+    const colors = {'success': 'bg-success', 'warning': 'bg-warning text-dark', 'danger': 'bg-danger', 'info': 'bg-info', 'secondary': 'bg-secondary'};
+    el.innerHTML = `<span class="badge ${colors[status]}">${text}</span>`;
+}
+
+function showResult(resultId, outputId, data, isComparison = false) {
+    const resultDiv = document.getElementById(resultId);
+    const outputPre = document.getElementById(outputId);
+    resultDiv.style.display = 'block';
+    
+    if (data.success) {
+        const hasChanges = data.has_changes || (data.output && data.output.includes('differ'));
+        if (isComparison) {
+            outputPre.className = hasChanges ? 'bg-danger text-white p-3 rounded' : 'bg-success text-white p-3 rounded';
+            outputPre.textContent = hasChanges ? '⚠️ CHANGES DETECTED!\n\n' + data.output : '✓ No changes detected - matches baseline\n\n' + (data.output || '');
+        } else {
+            outputPre.className = 'bg-black text-success p-3 rounded';
+            outputPre.textContent = data.output || 'No output';
+        }
+    } else {
+        outputPre.className = 'bg-danger text-white p-3 rounded';
+        outputPre.textContent = 'Error: ' + data.error;
+    }
+}
+
+// Advanced/Beta Features Toggle
+function toggleAdvancedFeatures() {
+    const toggle = document.getElementById('advanced_features_toggle');
+    const container = document.getElementById('advanced_features_container');
+    
+    if (toggle.checked) {
+        // Show confirmation modal
+        if (!confirm('⚠️ BETA FEATURES WARNING\n\nThese features are experimental and can cause lockouts if misconfigured:\n\n• Management IP Whitelist - Can lock you out if your IP is not whitelisted\n• IP Blocklist - Blocks IPs at kernel level\n\nAre you sure you want to enable these features?')) {
+            toggle.checked = false;
+            return;
+        }
+        container.style.display = 'block';
+        // Save preference
+        localStorage.setItem('dcm_advanced_features', 'true');
+        // Load whitelist/blocklist data
+        loadWhitelist();
+        loadWhitelistStatus();
+        loadBlocklist();
+    } else {
+        container.style.display = 'none';
+        localStorage.setItem('dcm_advanced_features', 'false');
+    }
+}
+
+// Check for saved advanced features preference on page load
+function loadAdvancedFeaturesPreference() {
+    const saved = localStorage.getItem('dcm_advanced_features');
+    if (saved === 'true') {
+        const toggle = document.getElementById('advanced_features_toggle');
+        const container = document.getElementById('advanced_features_container');
+        if (toggle && container) {
+            toggle.checked = true;
+            container.style.display = 'block';
+        }
+    }
+}
+
+// Load baseline info on page load
+document.addEventListener('DOMContentLoaded', function() {
+    loadFirewallBaselineInfo();
+    loadPhpBaselineInfo();
+    loadFirewallBaselineHistory();
+    loadPhpBaselineHistory();
+    
+    // Load advanced features preference
+    loadAdvancedFeaturesPreference();
+    
+    // Load whitelist info only if advanced features are enabled
+    if (document.getElementById('whitelist_current') && localStorage.getItem('dcm_advanced_features') === 'true') {
+        loadWhitelist();
+        loadWhitelistStatus();
+    }
+});
+
+function loadFirewallBaselineInfo() {
+    fetch('/api/hardening/firewall/baseline-info')
+        .then(r => r.json())
+        .then(data => {
+            const infoEl = document.getElementById('fw_baseline_info');
+            if (data.success && data.exists) {
+                infoEl.innerHTML = `<i class="bi bi-check-circle text-success"></i> Last: ${data.timestamp}`;
+            } else {
+                infoEl.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle"></i> No baseline</span>';
+            }
+        });
+}
+
+function loadPhpBaselineInfo() {
+    fetch('/api/hardening/php/baseline-info')
+        .then(r => r.json())
+        .then(data => {
+            const infoEl = document.getElementById('php_baseline_info');
+            if (data.success && data.exists) {
+                const lockIcon = data.locked ? '<i class="bi bi-lock-fill text-success"></i> Locked' : '<i class="bi bi-unlock text-warning"></i> Unlocked';
+                infoEl.innerHTML = `${lockIcon} | Last: ${data.timestamp} (${data.file_count} files)`;
+            } else {
+                infoEl.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle"></i> No baseline</span>';
+            }
+        });
+}
+
+function loadFirewallBaselineHistory() {
+    fetch('/api/hardening/firewall/baseline-history')
+        .then(r => r.json())
+        .then(data => {
+            const historyEl = document.getElementById('fw_baseline_history');
+            if (data.success && data.history && data.history.length > 0) {
+                let html = '<table class="table table-dark table-sm mb-0"><thead><tr><th>Timestamp</th><th>File</th></tr></thead><tbody>';
+                data.history.forEach(item => {
+                    html += `<tr><td>${item.timestamp}</td><td><code>${item.filename}</code></td></tr>`;
+                });
+                html += '</tbody></table>';
+                historyEl.innerHTML = html;
+            } else {
+                historyEl.innerHTML = '<span class="text-muted">No baselines created yet</span>';
+            }
+        })
+        .catch(() => {
+            document.getElementById('fw_baseline_history').innerHTML = '<span class="text-muted">No baselines created yet</span>';
+        });
+}
+
+function loadPhpBaselineHistory() {
+    fetch('/api/hardening/php/baseline-history')
+        .then(r => r.json())
+        .then(data => {
+            const historyEl = document.getElementById('php_baseline_history');
+            if (data.success && data.history && data.history.length > 0) {
+                let html = '<table class="table table-dark table-sm mb-0"><thead><tr><th>Timestamp</th><th>Files</th><th>Status</th></tr></thead><tbody>';
+                data.history.forEach(item => {
+                    const lockBadge = item.locked ? '<span class="badge bg-success">Locked</span>' : '<span class="badge bg-warning text-dark">Unlocked</span>';
+                    html += `<tr><td>${item.timestamp}</td><td>${item.file_count || '-'}</td><td>${lockBadge}</td></tr>`;
+                });
+                html += '</tbody></table>';
+                historyEl.innerHTML = html;
+            } else {
+                historyEl.innerHTML = '<span class="text-muted">No baselines created yet</span>';
+            }
+        })
+        .catch(() => {
+            document.getElementById('php_baseline_history').innerHTML = '<span class="text-muted">No baselines created yet</span>';
+        });
+}
+
+// ==================== FIREWALL TAB ====================
+function createFirewallBaseline() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Creating...';
+    
+    fetch('/api/hardening/firewall/create-baseline', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-camera me-1"></i>Create New Baseline';
+            document.getElementById('fw_baseline_status').innerHTML = data.success 
+                ? '<span class="text-success"><i class="bi bi-check-circle"></i> Baseline created</span>'
+                : '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + data.error + '</span>';
+            if (data.success) {
+                showResult('fw_baseline_result', 'fw_baseline_output', data);
+                loadFirewallBaselineInfo();
+                loadFirewallBaselineHistory();
+            }
+        });
+}
+
+function compareFirewallBaseline() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Comparing...';
+    
+    fetch('/api/hardening/firewall/compare-baseline')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-shield-check me-1"></i>Check for Changes';
+            showResult('fw_baseline_result', 'fw_baseline_output', data, true);
+        });
+}
+
+function downloadFirewallBaseline() {
+    const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+    window.location.href = apiPrefix + '/api/hardening/firewall/download-baseline';
+}
+
+function detectHiddenAnchors() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Scanning...';
+    
+    fetch('/api/hardening/firewall/detect-hidden-anchors')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-search me-1"></i>Detect Hidden Anchors';
+            const resultDiv = document.getElementById('hidden_anchors_result');
+            const outputPre = document.getElementById('hidden_anchors_output');
+            resultDiv.style.display = 'block';
+            
+            if (data.success) {
+                const hasSuspicious = data.suspicious_count > 0;
+                outputPre.className = hasSuspicious ? 'bg-danger text-white p-3 rounded' : 'bg-success text-white p-3 rounded';
+                outputPre.textContent = hasSuspicious 
+                    ? `⚠️ ${data.suspicious_count} SUSPICIOUS ANCHORS FOUND!\n\n${data.output}`
+                    : `✓ No suspicious anchors detected\n\n${data.output || 'All anchors appear legitimate.'}`;
+            } else {
+                outputPre.className = 'bg-danger text-white p-3 rounded';
+                outputPre.textContent = 'Error: ' + data.error;
+            }
+        });
+}
+
+function checkPfctlRules() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>';
+    
+    fetch('/api/hardening/pfctl-rules')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-list-check me-1"></i>pfctl -sr (Rules)';
+            showResult('pfctl_result', 'pfctl_output', data);
+        });
+}
+
+function checkPfctlAnchors() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>';
+    
+    fetch('/api/hardening/pfctl-anchors')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-diagram-3 me-1"></i>All Anchor Rules';
+            showResult('pfctl_result', 'pfctl_output', data);
+        });
+}
+
+function checkPfctlStates() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>';
+    
+    fetch('/api/hardening/pfctl-states')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-activity me-1"></i>pfctl -ss (States)';
+            showResult('pfctl_result', 'pfctl_output', data);
+        });
+}
+
+function togglePfctlMonitoring() {
+    const enabled = document.getElementById('enable_pfctl_monitoring').checked;
+    const statusDiv = document.getElementById('pfctl_monitoring_status');
+    statusDiv.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Configuring...';
+    
+    fetch('/api/hardening/firewall/toggle-monitoring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: enabled })
+    })
+    .then(r => r.json())
+    .then(data => {
+        statusDiv.innerHTML = data.success 
+            ? `<span class="text-success"><i class="bi bi-check-circle"></i> ${data.message}</span>`
+            : `<span class="text-danger"><i class="bi bi-x-circle"></i> ${data.error}</span>`;
+    });
+}
+
+function checkPfctlHistory() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Loading...';
+    
+    fetch('/api/hardening/firewall/pfctl-history')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-clock-history me-1"></i>View PFCTL Command History';
+            showResult('pfctl_history_result', 'pfctl_history_output', data);
+        });
+}
+
+// ==================== PHP TAB ====================
+function createPhpBaseline() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Creating (may take a while)...';
+    
+    fetch('/api/hardening/php/create-baseline', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-camera me-1"></i>Create PHP Baseline';
+            document.getElementById('php_baseline_status').innerHTML = data.success 
+                ? `<span class="text-success"><i class="bi bi-check-circle"></i> Baseline created (${data.file_count} files)</span>`
+                : '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + data.error + '</span>';
+        });
+}
+
+function lockPhpBaseline() {
+    fetch('/api/hardening/php/lock-baseline', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('php_baseline_status').innerHTML = data.success 
+                ? '<span class="text-success"><i class="bi bi-lock"></i> Baseline locked</span>'
+                : '<span class="text-danger">' + data.error + '</span>';
+        });
+}
+
+function comparePhpBaseline() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Comparing (may take a while)...';
+    
+    fetch('/api/hardening/php/compare-baseline')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-shield-check me-1"></i>Check PHP Integrity';
+            showResult('php_baseline_result', 'php_baseline_output', data, true);
+        });
+}
+
+function downloadPhpBaseline() {
+    const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+    window.location.href = apiPrefix + '/api/hardening/php/download-baseline';
+}
+
+function scanSuspiciousPhp() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Scanning...';
+    
+    fetch('/api/hardening/php/scan-suspicious')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-bug me-1"></i>Scan for Suspicious PHP';
+            const resultDiv = document.getElementById('php_scan_result');
+            const outputPre = document.getElementById('php_scan_output');
+            resultDiv.style.display = 'block';
+            
+            if (data.success) {
+                const hasSuspicious = data.suspicious_count > 0;
+                outputPre.className = hasSuspicious ? 'bg-warning text-dark p-3 rounded' : 'bg-success text-white p-3 rounded';
+                outputPre.textContent = hasSuspicious 
+                    ? `⚠️ ${data.suspicious_count} SUSPICIOUS PATTERNS FOUND!\n\n${data.output}`
+                    : '✓ No suspicious patterns detected';
+            } else {
+                outputPre.className = 'bg-danger text-white p-3 rounded';
+                outputPre.textContent = 'Error: ' + data.error;
+            }
+        });
+}
+
+// ==================== GUI TAB ====================
+function checkGUISettings() {
+    setLoading('gui_status', true);
+    fetch('/api/hardening/check-gui-settings')
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                const protocol = data.https ? 'HTTPS' : 'HTTP';
+                const status = data.https ? 'success' : 'danger';
+                setStatus('gui_status', status, protocol + ' :' + data.port);
+            } else {
+                setStatus('gui_status', 'danger', 'Error');
+            }
+        });
+}
+
+function checkSSHStatus() {
+    setLoading('ssh_status', true);
+    fetch('/api/hardening/check-ssh-status')
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                setStatus('ssh_status', data.enabled ? 'warning' : 'success', data.enabled ? 'ENABLED :' + data.port : 'DISABLED');
+            } else {
+                setStatus('ssh_status', 'danger', 'Error');
+            }
+        });
+}
+
+function checkAntiLockout() {
+    setLoading('antilockout_status', true);
+    fetch('/api/hardening/check-antilockout')
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                setStatus('antilockout_status', data.enabled ? 'warning' : 'success', data.enabled ? 'ENABLED' : 'DISABLED');
+            } else {
+                setStatus('antilockout_status', 'danger', 'Error');
+            }
+        });
+}
+
+function checkConsoleMenu() {
+    setLoading('console_menu_status', true);
+    fetch('/api/hardening/check-console-menu')
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                setStatus('console_menu_status', data.disabled ? 'success' : 'warning', data.disabled ? 'DISABLED' : 'ENABLED');
+            } else {
+                setStatus('console_menu_status', 'danger', 'Error');
+            }
+        });
+}
+
+function checkUserAccounts() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Checking...';
+    
+    fetch('/api/hardening/check-users')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-search me-1"></i>Check User Accounts';
+            
+            if (data.success) {
+                document.getElementById('user_accounts_result').style.display = 'block';
+                const tbody = document.getElementById('users_tbody');
+                tbody.innerHTML = '';
+                
+                data.users.forEach(user => {
+                    const hasApiKeys = user.api_keys > 0;
+                    const hasCerts = user.certificates > 0;
+                    const statusClass = (hasApiKeys || hasCerts) ? 'table-danger' : '';
+                    
+                    tbody.innerHTML += `
+                        <tr class="${statusClass}">
+                            <td><strong>${user.username}</strong></td>
+                            <td>${user.full_name || '-'}</td>
+                            <td>${user.groups || '-'}</td>
+                            <td>${hasApiKeys ? '<span class="badge bg-danger">' + user.api_keys + '</span>' : '<span class="badge bg-success">0</span>'}</td>
+                            <td>${hasCerts ? '<span class="badge bg-warning text-dark">' + user.certificates + '</span>' : '<span class="badge bg-success">0</span>'}</td>
+                            <td>${user.disabled ? '<span class="badge bg-secondary">Disabled</span>' : '<span class="badge bg-success">Active</span>'}</td>
+                        </tr>
+                    `;
+                });
+            }
+        });
+}
+
+function checkSSHKeys() {
+    fetch('/api/hardening/check-ssh-keys')
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('ssh_hardening_result').style.display = 'block';
+            document.getElementById('ssh_hardening_output').textContent = data.success ? data.output : 'Error: ' + data.error;
+        });
+}
+
+function removeSSHKeys() {
+    if (!confirm('Remove ALL SSH authorized keys from /root/.ssh?')) return;
+    
+    fetch('/api/hardening/remove-ssh-keys', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('ssh_hardening_result').style.display = 'block';
+            document.getElementById('ssh_hardening_output').textContent = data.success 
+                ? '✓ SSH keys removed\n' + data.output 
+                : 'Error: ' + data.error;
+        });
+}
+
+function checkCrontab() {
+    fetch('/api/hardening/check-crontab')
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('ssh_hardening_result').style.display = 'block';
+            document.getElementById('ssh_hardening_output').textContent = data.success ? data.output : 'Error: ' + data.error;
+        });
+}
+
+function changeRootPassword() {
+    const newPass = document.getElementById('new_root_password').value;
+    const confirmPass = document.getElementById('confirm_root_password').value;
+    
+    if (!newPass || newPass !== confirmPass) {
+        alert('Passwords do not match or are empty');
+        return;
+    }
+    if (newPass.length < 8) {
+        alert('Password must be at least 8 characters');
+        return;
+    }
+    if (!confirm('Change root password?')) return;
+    
+    fetch('/api/hardening/change-root-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: newPass })
+    })
+    .then(r => r.json())
+    .then(data => {
+        document.getElementById('root_password_result').innerHTML = data.success 
+            ? '<div class="alert alert-success py-2"><i class="bi bi-check-circle"></i> Password changed</div>'
+            : '<div class="alert alert-danger py-2"><i class="bi bi-x-circle"></i> ' + data.error + '</div>';
+        if (data.success) {
+            document.getElementById('new_root_password').value = '';
+            document.getElementById('confirm_root_password').value = '';
+        }
+    });
+}
+
+// ==================== WAN ACCESS & PORT CHANGES ====================
+function checkWANAccess() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Checking...';
+    
+    fetch('/api/hardening/check-wan-access')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-search me-1"></i>Check WAN Access Rules';
+            
+            const resultDiv = document.getElementById('wan_access_result');
+            const outputPre = document.getElementById('wan_access_output');
+            resultDiv.style.display = 'block';
+            
+            if (data.success) {
+                const hasWarning = data.warning;
+                outputPre.className = hasWarning ? 'bg-danger text-white p-3 rounded' : 'bg-success text-white p-3 rounded';
+                outputPre.textContent = hasWarning 
+                    ? `⚠️ WARNING: ${data.warning}\n\n${data.output}`
+                    : `✓ No management access from WAN detected\n\n${data.output}`;
+            } else {
+                outputPre.className = 'bg-danger text-white p-3 rounded';
+                outputPre.textContent = 'Error: ' + data.error;
+            }
+        });
+}
+
+function checkSystemUsers() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Checking...';
+    
+    fetch('/api/hardening/check-system-users')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-person-lines-fill me-1"></i>Check /etc/passwd';
+            
+            document.getElementById('system_users_result').style.display = 'block';
+            const outputDiv = document.getElementById('system_users_output');
+            
+            if (data.success) {
+                if (data.non_standard_users && data.non_standard_users.length > 0) {
+                    let html = '<div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-2"></i><strong>Non-standard users found!</strong></div>';
+                    html += '<table class="table table-dark table-sm"><thead><tr><th>Username</th><th>UID</th><th>Shell</th><th>Status</th></tr></thead><tbody>';
+                    data.non_standard_users.forEach(u => {
+                        const statusClass = u.suspicious ? 'table-danger' : '';
+                        const statusBadge = u.suspicious ? '<span class="badge bg-danger">SUSPICIOUS</span>' : '<span class="badge bg-warning">Non-Standard</span>';
+                        html += `<tr class="${statusClass}"><td><strong>${u.username}</strong></td><td>${u.uid}</td><td><code>${u.shell}</code></td><td>${statusBadge}</td></tr>`;
+                    });
+                    html += '</tbody></table>';
+                    outputDiv.innerHTML = html;
+                } else {
+                    outputDiv.innerHTML = '<div class="alert alert-success"><i class="bi bi-check-circle me-2"></i>No non-standard users found. System users match expected defaults.</div>';
+                }
+            } else {
+                outputDiv.innerHTML = '<div class="alert alert-danger">Error: ' + data.error + '</div>';
+            }
+        });
+}
+
+// ==================== HIDDEN RULES DETECTION ====================
+function detectHiddenRules() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Analyzing...';
+    
+    fetch('/api/hardening/firewall/detect-hidden-rules')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-search me-2"></i>Detect Hidden Rules';
+            
+            document.getElementById('hidden_rules_result').style.display = 'block';
+            
+            if (data.success) {
+                // Update counts
+                document.getElementById('hidden_count').textContent = data.hidden_count || 0;
+                document.getElementById('suspicious_count').textContent = data.suspicious_count || 0;
+                
+                // Summary
+                const summaryDiv = document.getElementById('hidden_rules_summary');
+                if (data.hidden_count > 0 || data.suspicious_count > 0) {
+                    summaryDiv.innerHTML = `
+                        <div class="alert alert-danger">
+                            <i class="bi bi-exclamation-octagon me-2"></i>
+                            <strong>POTENTIAL ISSUES DETECTED!</strong><br>
+                            Found <strong>${data.hidden_count}</strong> potentially hidden rules and <strong>${data.suspicious_count}</strong> suspicious patterns.
+                            <br><small class="text-muted">Review the rules below to determine if they are legitimate.</small>
+                        </div>
+                    `;
+                } else {
+                    summaryDiv.innerHTML = `
+                        <div class="alert alert-success">
+                            <i class="bi bi-check-circle me-2"></i>
+                            <strong>No hidden or suspicious rules detected.</strong><br>
+                            <small>System rules (IPv6 ICMP, DHCP, loopback, etc.) are automatically filtered as they are legitimate pfSense auto-generated rules.</small>
+                        </div>
+                    `;
+                }
+                
+                // Hidden rules output
+                const hiddenOutput = document.getElementById('hidden_rules_output');
+                if (data.hidden_rules && data.hidden_rules.length > 0) {
+                    hiddenOutput.textContent = '⚠️ POTENTIALLY HIDDEN RULES:\n(Rules in pfctl that may not be in GUI - review carefully)\n\n' + data.hidden_rules.join('\n');
+                    hiddenOutput.className = 'bg-warning text-dark p-3 rounded mb-0';
+                } else {
+                    hiddenOutput.textContent = '✓ No hidden rules detected\n\nNote: System rules (IPv6 ICMP, DHCP, loopback) are filtered out as they are legitimate.';
+                    hiddenOutput.className = 'bg-success text-white p-3 rounded mb-0';
+                }
+                
+                // Suspicious rules output
+                const suspiciousOutput = document.getElementById('suspicious_rules_output');
+                if (data.suspicious_rules && data.suspicious_rules.length > 0) {
+                    suspiciousOutput.textContent = '⚠️ SUSPICIOUS PATTERNS (known backdoor ports):\n\n' + data.suspicious_rules.join('\n');
+                    suspiciousOutput.className = 'bg-danger text-white p-3 rounded mb-0';
+                } else {
+                    suspiciousOutput.textContent = '✓ No suspicious patterns detected\n\nNo rules found using known backdoor ports (4444, 5555, 6666, 31337, etc.)';
+                    suspiciousOutput.className = 'bg-success text-white p-3 rounded mb-0';
+                }
+                
+                // All pfctl rules
+                document.getElementById('all_pfctl_rules_output').textContent = data.all_pfctl_rules || 'No rules found';
+                
+            } else {
+                document.getElementById('hidden_rules_summary').innerHTML = `
+                    <div class="alert alert-danger">
+                        <i class="bi bi-x-circle me-2"></i>Error: ${data.error}
+                    </div>
+                `;
+            }
+        });
+}
+
+function showRuleComparison() {
+    fetch('/api/hardening/firewall/rule-comparison')
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('hidden_rules_result').style.display = 'block';
+            if (data.success) {
+                const output = `
+=== GUI CONFIGURED RULES ===
+${data.gui_rules || 'None found'}
+
+=== PFCTL ACTIVE RULES ===
+${data.pfctl_rules || 'None found'}
+
+=== ANALYSIS ===
+GUI Rules Count: ${data.gui_count || 0}
+PFCTL Rules Count: ${data.pfctl_count || 0}
+Hidden Rules: ${data.hidden_count || 0}
+`;
+                document.getElementById('all_pfctl_rules_output').textContent = output;
+                // Switch to the all rules tab
+                const tab = new bootstrap.Tab(document.querySelector('[data-bs-target="#allPfctlRulesTab"]'));
+                tab.show();
+            }
+        });
+}
+
+function exportRuleAnalysis() {
+    const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+    window.location.href = apiPrefix + '/api/hardening/firewall/export-analysis';
+}
+
+// ==================== MANAGEMENT IP WHITELIST ====================
+// Note: Whitelist functions are called from the main DOMContentLoaded handler above
+
+function loadWhitelist() {
+    fetch('/api/hardening/whitelist/list')
+        .then(r => r.json())
+        .then(data => {
+            const listDiv = document.getElementById('whitelist_current');
+            if (data.success && data.ips && data.ips.length > 0) {
+                let html = '<ul class="list-group list-group-flush">';
+                data.ips.forEach(ip => {
+                    html += `
+                        <li class="list-group-item bg-transparent d-flex justify-content-between align-items-center py-1">
+                            <code>${ip}</code>
+                            <button class="btn btn-outline-danger btn-sm" onclick="removeWhitelistIP('${ip}')">
+                                <i class="bi bi-x"></i>
+                            </button>
+                        </li>
+                    `;
+                });
+                html += '</ul>';
+                listDiv.innerHTML = html;
+            } else {
+                listDiv.innerHTML = '<span class="text-muted">No IPs whitelisted</span>';
+            }
+        })
+        .catch(() => {
+            document.getElementById('whitelist_current').innerHTML = '<span class="text-danger">Error loading whitelist</span>';
+        });
+}
+
+function loadWhitelistStatus() {
+    fetch('/api/hardening/whitelist/status')
+        .then(r => r.json())
+        .then(data => {
+            const statusDiv = document.getElementById('whitelist_status');
+            if (data.success) {
+                if (data.enabled) {
+                    let statusHtml = '<span class="badge bg-success"><i class="bi bi-shield-check me-1"></i>ENABLED</span>';
+                    if (data.details && data.details.table_entries > 0) {
+                        statusHtml += `<br><small class="text-muted">${data.details.table_entries} IPs in table, ${data.details.anchor_rules_count} rules active</small>`;
+                    }
+                    if (data.pending_confirmation) {
+                        statusHtml += '<br><span class="badge bg-warning text-dark">Pending Confirmation</span>';
+                    }
+                    statusDiv.innerHTML = statusHtml;
+                } else {
+                    statusDiv.innerHTML = '<span class="badge bg-secondary"><i class="bi bi-shield-x me-1"></i>DISABLED</span>';
+                    if (data.details && data.details.has_table) {
+                        statusDiv.innerHTML += '<br><small class="text-muted">Table exists but no active rules</small>';
+                    }
+                }
+            }
+        });
+}
+
+function addWhitelistIP() {
+    const ip = document.getElementById('whitelist_ip').value.trim();
+    if (!ip) {
+        alert('Please enter an IP address');
+        return;
+    }
+    
+    // Basic IP validation
+    const ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
+    if (!ipRegex.test(ip)) {
+        alert('Invalid IP address format');
+        return;
+    }
+    
+    addToWhitelist(ip);
+}
+
+function addWhitelistCIDR() {
+    const cidr = document.getElementById('whitelist_cidr').value.trim();
+    if (!cidr) {
+        alert('Please enter a CIDR range');
+        return;
+    }
+    
+    // Basic CIDR validation
+    const cidrRegex = /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/;
+    if (!cidrRegex.test(cidr)) {
+        alert('Invalid CIDR format (e.g., 192.168.1.0/24)');
+        return;
+    }
+    
+    addToWhitelist(cidr);
+}
+
+function addToWhitelist(ip) {
+    const statusDiv = document.getElementById('whitelist_add_status');
+    statusDiv.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Adding...';
+    
+    fetch('/api/hardening/whitelist/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: ip })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            statusDiv.innerHTML = '<span class="text-success"><i class="bi bi-check-circle"></i> Added</span>';
+            document.getElementById('whitelist_ip').value = '';
+            document.getElementById('whitelist_cidr').value = '';
+            loadWhitelist();
+        } else {
+            statusDiv.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle"></i> ' + data.error + '</span>';
+        }
+    });
+}
+
+function removeWhitelistIP(ip) {
+    if (!confirm(`Remove ${ip} from whitelist?\n\n⚠️ WARNING: If whitelist is enabled, this IP will be blocked IMMEDIATELY.\nExisting connections from this IP will be terminated.`)) return;
+    
+    fetch('/api/hardening/whitelist/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: ip })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            loadWhitelist();
+            if (data.warning) {
+                alert(data.warning);
+            }
+        } else {
+            alert('Error: ' + data.error);
+        }
+    });
+}
+
+function clearWhitelist() {
+    if (!confirm('Remove ALL IPs from whitelist?\n\n⚠️ WARNING: This only clears the whitelist file.\nIf whitelist protection is enabled, you need to DISABLE it separately to restore access.\n\nTo fully disable whitelist protection, click the "Disable" button.')) return;
+    
+    fetch('/api/hardening/whitelist/clear', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                loadWhitelist();
+                loadWhitelistStatus();
+                alert('Whitelist file cleared.\n\nNote: If whitelist protection is still enabled, no IPs will be able to connect. Use the "Disable" button to fully disable protection.');
+            } else {
+                alert('Error: ' + data.error);
+            }
+        });
+}
+
+function enableWhitelist() {
+    const protectSSH = document.getElementById('protect_ssh').checked;
+    const protectWebGUI = document.getElementById('protect_webgui').checked;
+    const protectCustom = document.getElementById('protect_custom_port').checked;
+    const sshPort = parseInt(document.getElementById('ssh_port').value) || 22;
+    const webguiPort = parseInt(document.getElementById('webgui_port').value) || 443;
+    const customPort = document.getElementById('custom_port').value;
+    
+    if (!protectSSH && !protectWebGUI && !protectCustom) {
+        alert('Please select at least one port to protect');
+        return;
+    }
+    
+    // Check if whitelist has IPs
+    fetch('/api/hardening/whitelist/list')
+        .then(r => r.json())
+        .then(data => {
+            if (!data.ips || data.ips.length === 0) {
+                alert('Please add at least one IP to the whitelist before enabling');
+                return;
+            }
+            
+            const portList = [];
+            if (protectSSH) portList.push(sshPort);
+            if (protectWebGUI) portList.push(webguiPort);
+            if (protectCustom && customPort) portList.push(parseInt(customPort));
+            
+            if (!confirm(`Enable whitelist protection?\n\nProtected ports: ${portList.join(', ')}\nWhitelisted IPs: ${data.ips.join(', ')}\n\n⚠️ You will have 60 SECONDS to confirm the change.\nIf you lose access, the rules will auto-revert.\n\nMake sure your IP is whitelisted!`)) {
+                return;
+            }
+            
+            const ports = [];
+            if (protectSSH) ports.push(22);  // Flag for SSH
+            if (protectWebGUI) { ports.push(80); ports.push(443); }  // Flags for web
+            if (protectCustom && customPort) ports.push(parseInt(customPort));
+            
+            fetch('/api/hardening/whitelist/enable', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    ports: ports,
+                    ssh_port: sshPort,
+                    webgui_port: webguiPort
+                })
+            })
+            .then(r => r.json())
+            .then(data => {
+                document.getElementById('whitelist_result').style.display = 'block';
+                
+                if (data.success && data.needs_confirmation) {
+                    // Show confirmation countdown
+                    showWhitelistConfirmation(data.output);
+                } else if (data.success) {
+                    document.getElementById('whitelist_output').textContent = '✓ Whitelist enabled\n\n' + (data.output || '');
+                    loadWhitelistStatus();
+                } else {
+                    document.getElementById('whitelist_output').textContent = '✗ Error: ' + data.error;
+                }
+            });
+        });
+}
+
+let confirmationTimer = null;
+let confirmationSeconds = 60;
+
+function showWhitelistConfirmation(output) {
+    confirmationSeconds = 60;
+    
+    const resultDiv = document.getElementById('whitelist_result');
+    const outputPre = document.getElementById('whitelist_output');
+    
+    resultDiv.style.display = 'block';
+    
+    function updateCountdown() {
+        outputPre.innerHTML = `
+<div style="background: #dc3545; color: white; padding: 15px; border-radius: 5px; margin-bottom: 10px;">
+    <h5>⚠️ CONFIRM WITHIN ${confirmationSeconds} SECONDS</h5>
+    <p>If you can still access this page, click CONFIRM to keep the whitelist enabled.</p>
+    <p>If you don't confirm, the rules will auto-revert to prevent lockout.</p>
+    <button class="btn btn-success btn-lg me-2" onclick="confirmWhitelist()">
+        <i class="bi bi-check-circle me-1"></i>CONFIRM - Keep Whitelist
+    </button>
+    <button class="btn btn-outline-light me-2" onclick="cancelWhitelistConfirmation()">
+        <i class="bi bi-x-circle me-1"></i>Cancel
+    </button>
+    <button class="btn btn-warning" onclick="rollbackWhitelist()">
+        <i class="bi bi-arrow-counterclockwise me-1"></i>Emergency Rollback
+    </button>
+</div>
+<pre style="background: #1a1a1a; padding: 10px; border-radius: 5px;">${output}</pre>
+`;
+        
+        confirmationSeconds--;
+        
+        if (confirmationSeconds <= 0) {
+            clearInterval(confirmationTimer);
+            outputPre.innerHTML = `
+<div style="background: #ffc107; color: black; padding: 15px; border-radius: 5px;">
+    <h5>⏱️ Time expired - Rules should have auto-reverted</h5>
+    <p>If you can see this, the rollback worked. Try again with correct IPs.</p>
+</div>
+`;
+            loadWhitelistStatus();
+        }
+    }
+    
+    updateCountdown();
+    confirmationTimer = setInterval(updateCountdown, 1000);
+}
+
+function confirmWhitelist() {
+    clearInterval(confirmationTimer);
+    
+    fetch('/api/hardening/whitelist/confirm', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            const outputPre = document.getElementById('whitelist_output');
+            if (data.success) {
+                outputPre.innerHTML = `
+<div style="background: #198754; color: white; padding: 15px; border-radius: 5px;">
+    <h5>✓ Whitelist Confirmed!</h5>
+    <p>${data.message}</p>
+</div>
+`;
+            } else {
+                outputPre.textContent = '✗ Error: ' + data.error;
+            }
+            loadWhitelistStatus();
+        });
+}
+
+function cancelWhitelistConfirmation() {
+    clearInterval(confirmationTimer);
+    disableWhitelist();
+}
+
+function disableWhitelist() {
+    if (!confirm('Disable whitelist protection?\n\nThis will remove all whitelist rules and allow any IP to access management interfaces.')) return;
+    
+    fetch('/api/hardening/whitelist/disable', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('whitelist_result').style.display = 'block';
+            document.getElementById('whitelist_output').textContent = data.success 
+                ? '✓ Whitelist disabled\n\n' + (data.output || '')
+                : '✗ Error: ' + data.error;
+            loadWhitelistStatus();
+        });
+}
+
+function rollbackWhitelist() {
+    if (!confirm('Emergency rollback?\n\nThis will immediately flush all whitelist rules.')) return;
+    
+    clearInterval(confirmationTimer);
+    
+    fetch('/api/hardening/whitelist/rollback', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('whitelist_result').style.display = 'block';
+            document.getElementById('whitelist_output').textContent = data.success 
+                ? '✓ Emergency rollback completed\n\n' + (data.output || '')
+                : '✗ Error: ' + data.error;
+            loadWhitelistStatus();
+        });
+}
+
+// ==================== IP BLOCKLIST (SIMPLIFIED) ====================
+// Note: All blocklist functions are defined below in the main section
+
+// ==================== CONFIG AUDIT ====================
+function loadGUIRules() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>';
+    
+    fetch('/api/hardening/firewall/gui-rules')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-shield me-1"></i>View Rules';
+            
+            document.getElementById('config_audit_result').style.display = 'block';
+            const output = document.getElementById('config_audit_output');
+            
+            if (data.success) {
+                let text = `=== GUI FIREWALL RULES (${data.count}) ===\n\n`;
+                if (data.rules && data.rules.length > 0) {
+                    data.rules.forEach(r => {
+                        const status = r.disabled ? '[DISABLED]' : '[ACTIVE]';
+                        text += `${r.index}. ${status} ${r.action.toUpperCase()} ${r.interface} ${r.protocol} ${r.source} -> ${r.destination}:${r.port}\n`;
+                        if (r.description) text += `   Description: ${r.description}\n`;
+                    });
+                } else {
+                    text += 'No custom rules found (good!)';
+                }
+                output.textContent = text;
+            } else {
+                output.textContent = 'Error: ' + data.error;
+            }
+        });
+}
+
+function loadAliases() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>';
+    
+    fetch('/api/hardening/check-aliases')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-bookmark me-1"></i>View Aliases';
+            
+            document.getElementById('config_audit_result').style.display = 'block';
+            const output = document.getElementById('config_audit_output');
+            
+            if (data.success) {
+                let text = `=== FIREWALL ALIASES (${data.aliases ? data.aliases.length : 0}) ===\n\n`;
+                if (data.aliases && data.aliases.length > 0) {
+                    data.aliases.forEach(a => {
+                        text += `Name: ${a.name}\n`;
+                        text += `Type: ${a.type}\n`;
+                        text += `Content: ${a.content}\n`;
+                        if (a.description) text += `Description: ${a.description}\n`;
+                        text += '\n';
+                    });
+                } else {
+                    text += 'No aliases found';
+                }
+                output.textContent = text;
+            } else {
+                output.textContent = 'Error: ' + data.error;
+            }
+        });
+}
+
+function loadSchedules() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>';
+    
+    fetch('/api/hardening/firewall/schedules')
+        .then(r => r.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-clock me-1"></i>View Schedules';
+            
+            document.getElementById('config_audit_result').style.display = 'block';
+            const output = document.getElementById('config_audit_output');
+            
+            if (data.success) {
+                let text = `=== FIREWALL SCHEDULES (${data.count}) ===\n\n`;
+                if (data.schedules && data.schedules.length > 0) {
+                    data.schedules.forEach(s => {
+                        text += `Name: ${s.name}\n`;
+                        if (s.description) text += `Description: ${s.description}\n`;
+                        text += '\n';
+                    });
+                } else {
+                    text += 'No schedules found (good - schedules can be used to hide backdoor access windows)';
+                }
+                output.textContent = text;
+            } else {
+                output.textContent = 'Error: ' + data.error;
+            }
+        });
+}
+
+// Load blocklist on page load (only if advanced features enabled)
+document.addEventListener('DOMContentLoaded', function() {
+    // Existing loads...
+    if (document.getElementById('firewall_blocklist_container') && localStorage.getItem('dcm_advanced_features') === 'true') {
+        loadFirewallBlocklist();
+        loadBlocklistAuditLog();
+    }
+});
+
+// ==================== IP BLOCKLIST (SIMPLIFIED) ====================
+
+function loadFirewallBlocklist() {
+    fetch('/api/hardening/blocklist/active-ips')
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                renderFirewallBlocklist(data.ips || []);
+            } else {
+                document.getElementById('firewall_blocklist_container').innerHTML = `
+                    <div class="alert alert-danger">
+                        <i class="bi bi-exclamation-triangle me-2"></i>
+                        Error: ${data.error}
+                    </div>
+                `;
+            }
+        })
+        .catch(err => {
+            document.getElementById('firewall_blocklist_container').innerHTML = `
+                <div class="alert alert-danger">
+                    <i class="bi bi-exclamation-triangle me-2"></i>
+                    Error: ${err.message}
+                </div>
+            `;
+        });
+}
+
+function renderFirewallBlocklist(ips) {
+    const container = document.getElementById('firewall_blocklist_container');
+    
+    if (!ips || ips.length === 0) {
+        container.innerHTML = `
+            <div class="text-muted text-center py-3">
+                <i class="bi bi-shield-check display-4 text-success"></i>
+                <p>No IPs blocked</p>
+            </div>
+        `;
+        return;
+    }
+    
+    let html = '<div class="list-group list-group-flush">';
+    ips.forEach(ip => {
+        html += `
+            <div class="list-group-item bg-transparent d-flex justify-content-between align-items-center py-2">
+                <code class="text-danger">${ip}</code>
+                <button class="btn btn-outline-danger btn-sm" onclick="removeBlocklistIP('${ip}')">
+                    <i class="bi bi-x me-1"></i>Unblock
+                </button>
+            </div>
+        `;
+    });
+    html += '</div>';
+    
+    container.innerHTML = html;
+}
+
+function addBlocklistIP() {
+    const ip = document.getElementById('blocklist_ip_input').value.trim();
+    const statusDiv = document.getElementById('blocklist_add_status');
+    
+    if (!ip) {
+        statusDiv.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle me-1"></i>Please enter an IP address or CIDR range</span>';
+        return;
+    }
+    
+    statusDiv.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Adding...';
+    
+    const logDiv = document.getElementById('blocklist_operation_log');
+    const logOutput = document.getElementById('blocklist_log_output');
+    logDiv.style.display = 'block';
+    logOutput.textContent = `Adding ${ip} to firewall blocklist...\n\n`;
+    
+    fetch('/api/hardening/blocklist/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: ip })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.log) {
+            logOutput.textContent = data.log.join('\n');
+        }
+        
+        if (data.success) {
+            statusDiv.innerHTML = '<span class="text-success"><i class="bi bi-check-circle me-1"></i>' + data.message + '</span>';
+            document.getElementById('blocklist_ip_input').value = '';
+            loadFirewallBlocklist();
+            loadBlocklistAuditLog();
+        } else {
+            statusDiv.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle me-1"></i>' + data.error + '</span>';
+        }
+    })
+    .catch(err => {
+        statusDiv.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle me-1"></i>Error: ' + err.message + '</span>';
+        logOutput.textContent += '\n\n✗ Error: ' + err.message;
+    });
+}
+
+function removeBlocklistIP(ip) {
+    if (!confirm(`Unblock ${ip}?\n\nThis will immediately remove the block from the firewall.`)) {
+        return;
+    }
+    
+    const logDiv = document.getElementById('blocklist_operation_log');
+    const logOutput = document.getElementById('blocklist_log_output');
+    logDiv.style.display = 'block';
+    logOutput.textContent = `Removing ${ip} from firewall blocklist...\n\n`;
+    
+    fetch('/api/hardening/blocklist/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: ip })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.log) {
+            logOutput.textContent = data.log.join('\n');
+        }
+        
+        if (data.success) {
+            logOutput.textContent += '\n\n✓ IP unblocked';
+            loadFirewallBlocklist();
+            loadBlocklistAuditLog();
+        } else {
+            logOutput.textContent += '\n\n✗ Error: ' + data.error;
+        }
+    })
+    .catch(err => {
+        logOutput.textContent += '\n\n✗ Error: ' + err.message;
+    });
+}
+
+function clearAllBlocklist() {
+    if (!confirm('Clear ALL blocked IPs?\n\n⚠️ This will unblock all IPs immediately on the firewall.')) {
+        return;
+    }
+    
+    const logDiv = document.getElementById('blocklist_operation_log');
+    const logOutput = document.getElementById('blocklist_log_output');
+    logDiv.style.display = 'block';
+    logOutput.textContent = 'Clearing all blocked IPs...\n\n';
+    
+    fetch('/api/hardening/blocklist/clear', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            if (data.log) {
+                logOutput.textContent = data.log.join('\n');
+            }
+            
+            if (data.success) {
+                logOutput.textContent += '\n\n✓ All IPs unblocked';
+                loadFirewallBlocklist();
+                loadBlocklistAuditLog();
+            } else {
+                logOutput.textContent += '\n\n✗ Error: ' + data.error;
+            }
+        })
+        .catch(err => {
+            logOutput.textContent += '\n\n✗ Error: ' + err.message;
+        });
+}
+
+function loadBlocklistAuditLog() {
+    fetch('/api/hardening/blocklist/audit-log?limit=20')
+        .then(r => r.json())
+        .then(data => {
+            const auditDiv = document.getElementById('blocklist_audit_log');
+            
+            if (data.success && data.entries && data.entries.length > 0) {
+                let html = '<table class="table table-dark table-sm mb-0"><thead><tr><th>Time</th><th>Action</th><th>IP</th><th>Status</th></tr></thead><tbody>';
+                data.entries.reverse().forEach(entry => {
+                    const time = new Date(entry.timestamp).toLocaleTimeString();
+                    const statusBadge = entry.status === 'success' ? '<span class="badge bg-success">Success</span>' 
+                        : entry.status === 'failed' ? '<span class="badge bg-danger">Failed</span>'
+                        : '<span class="badge bg-warning">Skipped</span>';
+                    
+                    html += `<tr><td>${time}</td><td>${entry.action}</td><td><code>${entry.ip}</code></td><td>${statusBadge}</td></tr>`;
+                });
+                html += '</tbody></table>';
+                auditDiv.innerHTML = html;
+            } else {
+                auditDiv.innerHTML = '<span class="text-muted">No changes yet</span>';
+            }
+        })
+        .catch(err => {
+            document.getElementById('blocklist_audit_log').innerHTML = '<span class="text-danger">Error loading history</span>';
+        });
+}
+
+
+</script>
+{% endblock %}

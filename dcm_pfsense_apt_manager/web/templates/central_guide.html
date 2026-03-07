@@ -1,0 +1,38 @@
+{% extends "base_central.html" %}
+
+{% block title %}Guide - Invariant Enforcement{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1 class="mb-4">
+            <i class="bi bi-book me-2"></i>
+            Invariant Enforcement - User Guide
+        </h1>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-lg-3 mb-4">
+        <div class="card sticky-top" style="top: 20px;">
+            <div class="card-header"><i class="bi bi-list me-2"></i>Contents</div>
+            <div class="card-body p-0">
+                <nav class="nav flex-column">
+                    <a class="nav-link" href="#overview">Overview</a>
+                    <a class="nav-link" href="#getting-started">Getting Started</a>
+                    <a class="nav-link" href="#dashboard">Dashboard</a>
+                    <a class="nav-link" href="#baselines">Baselines</a>
+                    <a class="nav-link" href="#monitoring">Monitoring</a>
+                    <a class="nav-link" href="#enforcement">Enforcement</a>
+                    <a class="nav-link" href="#sessions">Active Sessions</a>
+                    <a class="nav-link" href="#settings">Settings</a>
+                    <a class="nav-link" href="#troubleshooting">Troubleshooting</a>
+                </nav>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-9">
+        {% include "guide_content.html" %}
+    </div>
+</div>
+{% endblock %}
