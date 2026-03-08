@@ -299,6 +299,9 @@
                     <a class="nav-link {% if request.endpoint == 'fw_view_logs' %}active{% endif %}" href="/fw/{{ firewall_id }}/logs">
                         <i class="bi bi-journal-text"></i> Logs
                     </a>
+                    <a class="nav-link {% if request.endpoint == 'fw_diff_viewer' %}active{% endif %}" href="/fw/{{ firewall_id }}/diff-viewer">
+                        <i class="bi bi-file-diff"></i> Diff Viewer
+                    </a>
                     <a class="nav-link {% if request.endpoint == 'fw_settings_page' %}active{% endif %}" href="/fw/{{ firewall_id }}/settings">
                         <i class="bi bi-gear"></i> Settings
                     </a>

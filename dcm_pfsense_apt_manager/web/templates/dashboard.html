@@ -2,6 +2,11 @@
 
 {% block title %}Dashboard - Invariant Enforcement{% endblock %}
 
+{% block extra_head %}
+<!-- xterm.js CSS for embedded terminal panel -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+{% endblock %}
+
 {% block content %}
 <!-- Monitoring start overlay -->
 <div id="monitoringOverlay" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,0.7); align-items:center; justify-content:center; flex-direction:column;">
@@ -226,6 +231,24 @@
                     <button class="btn btn-secondary" onclick="reconnectAgent()">
                         <i class="bi bi-plug me-1"></i> Reconnect Agent
                     </button>
+
+                    <!-- SSH Terminal Button (Task 7.1) — always enabled; errors shown in terminal -->
+                    <button class="btn btn-outline-light" id="sshTerminalBtn" onclick="toggleTerminalPanel()">
+                        <i class="bi bi-terminal me-1"></i> SSH Terminal
+                    </button>
+
+                    <!-- Web Interface Button (Task 7.1) -->
+                    {% if has_host %}
+                        <button class="btn btn-outline-light" id="webInterfaceBtn" onclick="openWebInterface()">
+                            <i class="bi bi-globe me-1"></i> Web Interface
+                        </button>
+                    {% else %}
+                        <button class="btn btn-outline-light" disabled
+                                data-bs-toggle="tooltip" data-bs-placement="top"
+                                title="Firewall host must be configured in Settings before accessing the web interface">
+                            <i class="bi bi-globe me-1"></i> Web Interface
+                        </button>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -306,7 +329,7 @@
                     <i class="bi bi-clock-history me-2"></i>
                     Recent Activity
                 </span>
-                <button class="btn btn-sm btn-outline-primary" onclick="refreshActivity()" id="refreshBtn">
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshActivity(true)" id="refreshBtn">
                     <i class="bi bi-arrow-clockwise me-1"></i> Refresh
                 </button>
             </div>
@@ -701,12 +724,383 @@
         </div>
     </div>
 </div>
+
+<!-- Terminal Panel (Task 7.3) -->
+<div id="terminalPanel" style="display: none;">
+    <!-- Drag handle for resizing -->
+    <div id="terminalDragHandle" title="Drag to resize terminal panel">
+        <i class="bi bi-grip-horizontal"></i>
+    </div>
+    <!-- Header bar -->
+    <div id="terminalPanelHeader">
+        <div class="terminal-header-left">
+            <i class="bi bi-terminal me-2"></i>
+            <span id="terminalPanelTitle">
+                {{ fw_name|default('Firewall', true) }} ({{ fw_host|default('', true) }})
+            </span>
+            <span id="terminalStatusIndicator" class="terminal-status terminal-status-disconnected">
+                <i class="bi bi-circle-fill me-1"></i>
+                <span id="terminalStatusText">Disconnected</span>
+            </span>
+        </div>
+        <div class="terminal-header-right">
+            <button class="btn btn-sm btn-outline-secondary ms-1" onclick="toggleTerminalPanel()" title="Close terminal">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    </div>
+    <!-- xterm.js container -->
+    <div id="terminalContainer"></div>
+</div>
+
+<style>
+    /* Terminal Panel Styles (Task 7.3) */
+    #terminalPanel {
+        position: relative;
+        margin-top: 1rem;
+        border: 1px solid #444;
+        border-radius: 6px;
+        overflow: hidden;
+        background: #1e1e1e;
+        min-height: 200px;
+    }
+    #terminalDragHandle {
+        height: 8px;
+        background: #333;
+        cursor: ns-resize;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #888;
+        font-size: 0.75rem;
+        user-select: none;
+        border-bottom: 1px solid #444;
+    }
+    #terminalDragHandle:hover {
+        background: #444;
+        color: #ccc;
+    }
+    #terminalPanelHeader {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.4rem 0.75rem;
+        background: #2d2d2d;
+        border-bottom: 1px solid #444;
+        color: #e0e0e0;
+        font-size: 0.875rem;
+    }
+    .terminal-header-left {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .terminal-header-right {
+        display: flex;
+        align-items: center;
+    }
+    .terminal-status {
+        font-size: 0.75rem;
+        padding: 0.15rem 0.5rem;
+        border-radius: 3px;
+    }
+    .terminal-status i {
+        font-size: 0.5rem;
+        vertical-align: middle;
+    }
+    .terminal-status-connecting {
+        color: #ffc107;
+    }
+    .terminal-status-connected {
+        color: #28a745;
+    }
+    .terminal-status-disconnected {
+        color: #dc3545;
+    }
+    #terminalContainer {
+        height: 350px;
+        background: #000;
+    }
+</style>
+
+<!-- Session Chooser Modal (Task 7.2) -->
+<div class="modal fade" id="sessionChooserModal" tabindex="-1" aria-labelledby="sessionChooserModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark">
+            <div class="modal-header">
+                <h5 class="modal-title" id="sessionChooserModalLabel">
+                    <i class="bi bi-terminal me-2"></i>
+                    SSH Terminal Session
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Persistent session status indicator -->
+                <div id="persistentSessionStatus" style="display:none;" class="mb-3"></div>
+                <!-- Active sessions list (populated dynamically) -->
+                <div id="existingSessionsList" style="display:none;" class="mb-3">
+                    <p class="text-muted mb-2"><i class="bi bi-list-ul me-1"></i> Active Sessions:</p>
+                    <div id="existingSessionsContent"></div>
+                    <hr>
+                </div>
+                <p class="text-muted mb-3">Choose how to connect:</p>
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-outline-success btn-lg" onclick="openTerminalWithMode('new')">
+                        <i class="bi bi-plus-circle me-2"></i> New Session
+                        <small class="d-block text-muted mt-1">Start a fresh SSH connection</small>
+                    </button>
+                    <button type="button" class="btn btn-outline-primary btn-lg" id="useExistingBtn" onclick="openTerminalWithMode('existing')" style="display:none;">
+                        <i class="bi bi-arrow-repeat me-2"></i> Use Existing Session
+                        <small class="d-block text-muted mt-1">Reattach to the persistent SSH session</small>
+                    </button>
+                    <button type="button" class="btn btn-outline-warning btn-lg" id="restartPersistentBtn" onclick="restartPersistentSession()" style="display:none;">
+                        <i class="bi bi-arrow-clockwise me-2"></i> Restart Persistent Session
+                        <small class="d-block text-muted mt-1">Destroy and recreate the persistent SSH session</small>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    <i class="bi bi-x-circle me-1"></i> Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<!-- xterm.js and fit addon for embedded terminal panel -->
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+<!-- SocketIO client for terminal WebSocket connection -->
+<script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/dist/socket.io.min.js"></script>
+<!-- Terminal module -->
+<script src="/assets/terminal.js"></script>
 {% endblock %}
 
 {% block extra_js %}
 <script>
     // Use API_PREFIX from base template for firewall-scoped API calls
     const apiPrefix = (typeof API_PREFIX !== 'undefined') ? API_PREFIX : '';
+
+    // --- SSH Terminal & Web Interface button handlers (Task 7.1, 7.2) ---
+    const fwHost = {{ (fw_host|default(''))|tojson }};
+    const sshKeepAlive = {{ (ssh_keep_alive|default(false))|tojson }};
+    let terminalSessionMode = 'new';
+
+    function toggleTerminalPanel() {
+        const panel = document.getElementById('terminalPanel');
+        // If panel is already visible, toggle it closed and destroy terminal
+        if (panel && panel.style.display !== 'none') {
+            panel.style.display = 'none';
+            if (typeof TerminalModule !== 'undefined') {
+                TerminalModule.destroy();
+            }
+            return;
+        }
+        // Fetch existing sessions AND persistent status before showing the modal
+        const fwId = '{{ firewall_id }}';
+        Promise.all([
+            fetch('/fw/' + fwId + '/terminal/sessions').then(function(r) { return r.json(); }),
+            fetch('/fw/' + fwId + '/terminal/persistent-status').then(function(r) { return r.json(); })
+        ]).then(function(results) {
+            const sessionsData = results[0];
+            const persistentData = results[1];
+            const sessions = sessionsData.sessions || [];
+            const listDiv = document.getElementById('existingSessionsList');
+            const contentDiv = document.getElementById('existingSessionsContent');
+            const existingBtn = document.getElementById('useExistingBtn');
+            const restartBtn = document.getElementById('restartPersistentBtn');
+
+            // Show persistent session status if ssh_keep_alive is enabled
+            const statusDiv = document.getElementById('persistentSessionStatus');
+            if (persistentData.ssh_keep_alive && statusDiv) {
+                let statusHtml = '<div class="d-flex justify-content-between align-items-center p-2 rounded" style="background:rgba(255,255,255,0.05);">';
+                statusHtml += '<div><i class="bi bi-hdd-network me-2"></i><small>Persistent Session</small></div>';
+                if (persistentData.exists && persistentData.alive) {
+                    const connBadge = persistentData.connected ? '<span class="badge bg-success">Connected</span>' : '<span class="badge bg-info">Waiting</span>';
+                    statusHtml += '<div>' + connBadge + '</div>';
+                } else if (persistentData.exists && !persistentData.alive) {
+                    statusHtml += '<div><span class="badge bg-danger">Dead</span></div>';
+                } else {
+                    statusHtml += '<div><span class="badge bg-secondary">Not Created</span></div>';
+                }
+                statusHtml += '</div>';
+                statusDiv.innerHTML = statusHtml;
+                statusDiv.style.display = 'block';
+            } else if (statusDiv) {
+                statusDiv.style.display = 'none';
+            }
+
+            // Show "Use Existing Session" button when persistent session is alive
+            if (persistentData.exists && persistentData.alive) {
+                existingBtn.style.display = 'block';
+            } else {
+                existingBtn.style.display = 'none';
+            }
+
+            // Show "Restart Session" button when ssh_keep_alive is enabled
+            if (restartBtn) {
+                if (persistentData.ssh_keep_alive) {
+                    restartBtn.style.display = 'block';
+                } else {
+                    restartBtn.style.display = 'none';
+                }
+            }
+
+            // Show active sessions list (non-persistent only — persistent has its own status indicator)
+            const nonPersistent = sessions.filter(function(s) { return !s.keep_alive; });
+            if (nonPersistent.length > 0) {
+                contentDiv.innerHTML = nonPersistent.map(function(s) {
+                    const status = s.connected ? '<span class="badge bg-success">Connected</span>' : '<span class="badge bg-secondary">Disconnected</span>';
+                    return '<div class="d-flex justify-content-between align-items-center p-2 mb-1 rounded" style="background:rgba(255,255,255,0.05);">' +
+                        '<div><i class="bi bi-terminal me-2"></i><small>' + s.user_id + '</small> <small class="text-muted ms-2">since ' + s.created_at.substring(0, 16).replace('T', ' ') + '</small></div>' +
+                        '<div>' + status + '</div></div>';
+                }).join('');
+                listDiv.style.display = 'block';
+            } else {
+                listDiv.style.display = 'none';
+            }
+
+            const modal = new bootstrap.Modal(document.getElementById('sessionChooserModal'));
+            modal.show();
+        }).catch(function() {
+            // On error, just show the modal without session list
+            document.getElementById('existingSessionsList').style.display = 'none';
+            document.getElementById('useExistingBtn').style.display = 'none';
+            const statusDiv = document.getElementById('persistentSessionStatus');
+            if (statusDiv) statusDiv.style.display = 'none';
+            const restartBtn = document.getElementById('restartPersistentBtn');
+            if (restartBtn) restartBtn.style.display = 'none';
+            const modal = new bootstrap.Modal(document.getElementById('sessionChooserModal'));
+            modal.show();
+        });
+    }
+
+    function openTerminalWithMode(mode) {
+        terminalSessionMode = mode;
+        // Dismiss the Session Chooser modal if open
+        const modalEl = document.getElementById('sessionChooserModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+
+        function _showTerminal() {
+            // Show the terminal panel
+            const panel = document.getElementById('terminalPanel');
+            if (panel) {
+                panel.style.display = 'block';
+            }
+
+            // Scroll the terminal panel into view
+            if (panel) {
+                panel.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }
+
+            // Initialize xterm.js after a short delay so the container has dimensions
+            setTimeout(function() {
+                if (typeof TerminalModule !== 'undefined') {
+                    const fwId = '{{ firewall_id }}';
+                    const csrfToken = {{ (csrf_token|default(''))|tojson }};
+                    TerminalModule.initTerminal('terminalContainer', fwId, mode, null);
+                    TerminalModule.connectWebSocket(fwId, csrfToken, mode, null);
+                } else {
+                    console.error('TerminalModule not loaded — check that xterm.js, socket.io, and terminal.js scripts loaded correctly');
+                }
+            }, 200);
+        }
+
+        if (modal) {
+            // Wait for modal to fully close before showing terminal
+            modalEl.addEventListener('hidden.bs.modal', function handler() {
+                modalEl.removeEventListener('hidden.bs.modal', handler);
+                _showTerminal();
+            });
+            modal.hide();
+        } else {
+            _showTerminal();
+        }
+    }
+
+    function restartPersistentSession() {
+        const fwId = '{{ firewall_id }}';
+        const restartBtn = document.getElementById('restartPersistentBtn');
+        if (restartBtn) {
+            restartBtn.disabled = true;
+            restartBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Restarting...';
+        }
+        fetch('/fw/' + fwId + '/terminal/restart-persistent', { method: 'POST' })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    // Close modal and re-open to refresh status
+                    const modalEl = document.getElementById('sessionChooserModal');
+                    const modal = bootstrap.Modal.getInstance(modalEl);
+                    if (modal) modal.hide();
+                    // Re-open after a brief delay
+                    setTimeout(function() { toggleTerminalPanel(); }, 500);
+                } else {
+                    alert('Failed to restart session: ' + (data.error || 'Unknown error'));
+                    if (restartBtn) {
+                        restartBtn.disabled = false;
+                        restartBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-2"></i> Restart Persistent Session<small class="d-block text-muted mt-1">Destroy and recreate the persistent SSH session</small>';
+                    }
+                }
+            })
+            .catch(function(err) {
+                alert('Failed to restart session: ' + err.message);
+                if (restartBtn) {
+                    restartBtn.disabled = false;
+                    restartBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-2"></i> Restart Persistent Session<small class="d-block text-muted mt-1">Destroy and recreate the persistent SSH session</small>';
+                }
+            });
+    }
+
+    function openWebInterface() {
+        if (fwHost) {
+            window.open('https://' + fwHost + '/', '_blank');
+        }
+    }
+
+    function updateTerminalStatus(state) {
+        const indicator = document.getElementById('terminalStatusIndicator');
+        const text = document.getElementById('terminalStatusText');
+        if (!indicator || !text) return;
+        indicator.className = 'terminal-status terminal-status-' + state;
+        const labels = { connecting: 'Connecting', connected: 'Connected', disconnected: 'Disconnected' };
+        text.textContent = labels[state] || 'Disconnected';
+    }
+
+    // Drag handle resize logic
+    (function() {
+        const handle = document.getElementById('terminalDragHandle');
+        const panel = document.getElementById('terminalPanel');
+        if (!handle || !panel) return;
+        let startY, startHeight;
+        handle.addEventListener('mousedown', function(e) {
+            e.preventDefault();
+            startY = e.clientY;
+            startHeight = panel.offsetHeight;
+            document.addEventListener('mousemove', onDrag);
+            document.addEventListener('mouseup', onStopDrag);
+        });
+        function onDrag(e) {
+            const delta = startY - e.clientY;
+            const newHeight = Math.max(200, startHeight + delta);
+            panel.style.height = newHeight + 'px';
+            const container = document.getElementById('terminalContainer');
+            if (container) {
+                // Subtract header + drag handle heights
+                const headerH = document.getElementById('terminalPanelHeader').offsetHeight;
+                const handleH = handle.offsetHeight;
+                container.style.height = (newHeight - headerH - handleH) + 'px';
+            }
+        }
+        function onStopDrag() {
+            document.removeEventListener('mousemove', onDrag);
+            document.removeEventListener('mouseup', onStopDrag);
+        }
+    })();
+    // --- End Terminal Panel helpers ---
     
     // Override fetch to automatically prefix API calls with the firewall scope
     const _originalFetch = window.fetch;
@@ -722,7 +1116,7 @@
     let sessionHistoryPage = 0;
     const SESSIONS_PER_PAGE = 10;
     
-    function refreshActivity() {
+    function refreshActivity(showToastMsg) {
         const btn = document.getElementById('refreshBtn');
         const icon = btn.querySelector('i');
         
@@ -740,7 +1134,7 @@
             .then(data => {
                 if (!data.success) {
                     console.warn('API returned success: false', data);
-                    showToast('Failed to refresh activity', 'warning');
+                    if (showToastMsg) showToast('Failed to refresh activity', 'warning');
                     return;
                 }
                 
@@ -790,11 +1184,11 @@
                     lastScanElement.textContent = data.last_scan_time;
                 }
                 
-                showToast('Activity refreshed', 'success');
+                if (showToastMsg) showToast('Activity refreshed', 'success');
             })
             .catch(error => {
                 console.error('Error refreshing activity:', error);
-                showToast('Error refreshing activity: ' + error.message, 'danger');
+                if (showToastMsg) showToast('Error refreshing activity: ' + error.message, 'danger');
             })
             .finally(() => {
                 icon.classList.remove('fa-spin');
@@ -1206,13 +1600,13 @@
         setTimeout(() => toast.remove(), 5000);
     }
 
-    // Auto-refresh activity every 10 seconds for better responsiveness
+    // Auto-refresh activity every 10 seconds (silent — no toast)
     setInterval(() => {
-        refreshActivity();
+        refreshActivity(false);
     }, 10000);
     
-    // Initial activity refresh on page load
-    refreshActivity();
+    // Initial activity refresh on page load (silent)
+    refreshActivity(false);
     
     // ==================== HEALTH CHECK CACHE POLLING ====================
     function updateHealthCheckStatus(data) {

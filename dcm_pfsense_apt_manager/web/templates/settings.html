@@ -445,6 +445,23 @@
                                         </small>
                                     </div>
                                     
+                                    <!-- Persistent SSH Session Status -->
+                                    <div id="persistentSessionWidget" class="card bg-dark border-secondary mb-3" {% if not settings.ssh_keep_alive %}style="display:none;"{% endif %}>
+                                        <div class="card-body py-2 px-3">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <div>
+                                                    <i class="bi bi-hdd-network me-2"></i>
+                                                    <span class="fw-bold small">Persistent SSH Session</span>
+                                                    <span id="persistentSessionBadge" class="badge bg-secondary ms-2">Checking...</span>
+                                                </div>
+                                                <button type="button" class="btn btn-sm btn-outline-warning" id="restartPersistentSessionBtn" onclick="restartPersistentSessionFromSettings()" style="display:none;">
+                                                    <i class="bi bi-arrow-clockwise me-1"></i>Restart
+                                                </button>
+                                            </div>
+                                            <small class="text-muted d-block mt-1" id="persistentSessionDetail"></small>
+                                        </div>
+                                    </div>
+                                    
                                     <!-- Legacy Reload Toggle -->
                                     <div class="form-check form-switch mt-3 mb-3">
                                         <input class="form-check-input" type="checkbox" id="ssh_legacy_reload" 
@@ -1061,6 +1078,94 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Update enforcement UI every 2 seconds
     setInterval(updateEnforcementUI, 2000);
+
+    // ==================== PERSISTENT SSH SESSION STATUS ====================
+    const fwId = '{{ firewall_id }}';
+
+    // Toggle persistent session widget visibility when ssh_keep_alive changes
+    const keepAliveCheckbox = document.getElementById('ssh_keep_alive');
+    if (keepAliveCheckbox) {
+        keepAliveCheckbox.addEventListener('change', function() {
+            const widget = document.getElementById('persistentSessionWidget');
+            if (widget) {
+                widget.style.display = this.checked ? 'block' : 'none';
+                if (this.checked) refreshPersistentSessionStatus();
+            }
+        });
+    }
+
+    function refreshPersistentSessionStatus() {
+        if (!fwId) return;
+        fetch('/fw/' + fwId + '/terminal/persistent-status')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                const badge = document.getElementById('persistentSessionBadge');
+                const detail = document.getElementById('persistentSessionDetail');
+                const restartBtn = document.getElementById('restartPersistentSessionBtn');
+                if (!badge) return;
+
+                if (data.exists && data.alive) {
+                    const connText = data.connected ? 'Connected' : 'Waiting';
+                    const connClass = data.connected ? 'bg-success' : 'bg-info';
+                    badge.className = 'badge ' + connClass + ' ms-2';
+                    badge.textContent = connText;
+                    if (detail && data.created_at) {
+                        detail.textContent = 'Since ' + data.created_at.substring(0, 16).replace('T', ' ');
+                    }
+                } else if (data.exists && !data.alive) {
+                    badge.className = 'badge bg-danger ms-2';
+                    badge.textContent = 'Dead';
+                    if (detail) detail.textContent = 'Session exists but SSH connection is lost';
+                } else {
+                    badge.className = 'badge bg-secondary ms-2';
+                    badge.textContent = 'Not Created';
+                    if (detail) detail.textContent = 'No persistent session running';
+                }
+
+                if (restartBtn) {
+                    restartBtn.style.display = data.ssh_keep_alive ? 'inline-block' : 'none';
+                }
+            })
+            .catch(function() {
+                const badge = document.getElementById('persistentSessionBadge');
+                if (badge) {
+                    badge.className = 'badge bg-secondary ms-2';
+                    badge.textContent = 'Unknown';
+                }
+            });
+    }
+
+    function restartPersistentSessionFromSettings() {
+        const btn = document.getElementById('restartPersistentSessionBtn');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Restarting...';
+        }
+        fetch('/fw/' + fwId + '/terminal/restart-persistent', { method: 'POST' })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    refreshPersistentSessionStatus();
+                } else {
+                    alert('Failed to restart: ' + (data.error || 'Unknown error'));
+                }
+            })
+            .catch(function(err) {
+                alert('Failed to restart: ' + err.message);
+            })
+            .finally(function() {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Restart';
+                }
+            });
+    }
+
+    // Initial status check and periodic refresh (every 15s)
+    if (keepAliveCheckbox && keepAliveCheckbox.checked) {
+        refreshPersistentSessionStatus();
+        setInterval(refreshPersistentSessionStatus, 15000);
+    }
 });
 </script>
 {% endblock %}

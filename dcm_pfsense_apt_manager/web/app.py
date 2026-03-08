@@ -16,6 +16,7 @@ import threading
 import time
 import atexit
 import signal
+import secrets
 
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -63,6 +64,11 @@ app.register_blueprint(task_bp)
 app.register_blueprint(activity_log_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(user_mgmt_bp)
+
+# Register terminal blueprint and SocketIO namespace
+from dcm_pfsense_apt_manager.web.terminal_routes import fw_terminal_bp, TerminalNamespace
+app.register_blueprint(fw_terminal_bp)
+socketio.on_namespace(TerminalNamespace('/terminal'))
 
 # Session cookie security configuration
 app.config['SESSION_COOKIE_HTTPONLY'] = True
@@ -187,6 +193,7 @@ logger = logging.getLogger(__name__)
 SOUNDS_DIR = Path(__file__).parent / 'sounds'
 
 @app.route('/sounds/<path:filename>')
+@login_required
 def serve_sound(filename):
     """Serve sound files."""
     from flask import send_from_directory
@@ -204,6 +211,12 @@ def serve_logo_svg():
 def serve_logo_png():
     from flask import send_from_directory
     return send_from_directory(LOGO_DIR, 'logo.png', mimetype='image/png')
+
+@app.route('/assets/terminal.js')
+@login_required
+def serve_terminal_js():
+    from flask import send_from_directory
+    return send_from_directory(LOGO_DIR, 'terminal.js', mimetype='application/javascript')
 
 
 @app.route('/api/health', methods=['GET'])
@@ -508,6 +521,29 @@ def _restore_on_restart():
                             )
                 except Exception:
                     logger.warning("Failed to process firewall %s during restore", fw_id, exc_info=True)
+
+            # --- Auto-create persistent SSH terminal sessions ---
+            # For firewalls with ssh_keep_alive enabled, pre-create the
+            # persistent terminal session so it's ready when the user opens
+            # the SSH Terminal panel.
+            _time.sleep(2)  # Brief pause after monitoring restore
+            for fw in firewalls:
+                fw_id = fw.id
+                try:
+                    config_file = firewall_registry.get_config_file(fw_id)
+                    sm = SettingsManager(str(config_file))
+                    fw_settings = sm.load_settings()
+                    if fw_settings.ssh_keep_alive:
+                        from dcm_pfsense_apt_manager.web.terminal_routes import _get_session_manager
+                        with app.app_context():
+                            mgr = _get_session_manager()
+                            mgr.ensure_persistent_session(fw_id, 'system')
+                            logger.info("Auto-created persistent SSH session for firewall %s", fw_id)
+                except Exception:
+                    logger.warning(
+                        "Failed to auto-create persistent SSH session for firewall %s",
+                        fw_id, exc_info=True,
+                    )
 
         except Exception:
             logger.warning("Restore on restart failed", exc_info=True)
@@ -1269,8 +1305,35 @@ def fw_dashboard(fw_id):
         flash('Firewall not initialized. Please configure the connection in Settings.', 'warning')
         return redirect(url_for('fw_settings_page', fw_id=fw_id))
 
+    # Generate CSRF token for terminal endpoints
+    if 'csrf_token' not in session:
+        session['csrf_token'] = secrets.token_hex(32)
+    csrf_token = session['csrf_token']
+
+    # Load settings and compute SSH/host state BEFORE engine creation so
+    # the SSH Terminal and Web Interface buttons work even when the engine
+    # can't connect to pfSense.
+    settings = None
+    has_ssh_credentials = False
+    has_host = False
+    ssh_keep_alive = False
+    fw_host = ''
+    fw_name = ''
     try:
         settings = get_fw_settings(fw_id)
+        has_ssh_credentials = bool(
+            settings.ssh_username
+            and (settings.ssh_password or settings.ssh_private_key)
+        )
+        fw_profile = firewall_registry.get_firewall(fw_id)
+        fw_host = (fw_profile.host if fw_profile and fw_profile.host else '') or settings.pfsense_host
+        fw_name = fw_profile.name if fw_profile and fw_profile.name else ''
+        has_host = bool(fw_host)
+        ssh_keep_alive = settings.ssh_keep_alive
+    except Exception:
+        pass
+
+    try:
         engine = get_fw_engine(fw_id)
         status = engine.get_status()
 
@@ -1282,11 +1345,29 @@ def fw_dashboard(fw_id):
             settings=settings,
             status=status,
             recent_logs=recent_logs,
-            firewall_id=fw_id
+            firewall_id=fw_id,
+            has_ssh_credentials=has_ssh_credentials,
+            has_host=has_host,
+            ssh_keep_alive=ssh_keep_alive,
+            csrf_token=csrf_token,
+            fw_host=fw_host,
+            fw_name=fw_name
         )
     except Exception as e:
         flash(f'Error loading dashboard: {str(e)}', 'danger')
-        return render_template('dashboard.html', settings=None, status=None, recent_logs=[], firewall_id=fw_id)
+        return render_template(
+            'dashboard.html',
+            settings=settings,
+            status=None,
+            recent_logs=[],
+            firewall_id=fw_id,
+            has_ssh_credentials=has_ssh_credentials,
+            has_host=has_host,
+            ssh_keep_alive=ssh_keep_alive,
+            csrf_token=csrf_token,
+            fw_host=fw_host,
+            fw_name=fw_name
+        )
 
 
 @app.route('/fw/<fw_id>/baseline')

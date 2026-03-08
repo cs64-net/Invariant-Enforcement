@@ -5,7 +5,7 @@ All routes are prefixed with /fw/<fw_id>/ and operate on a specific firewall.
 This blueprint mirrors the existing routes in app.py but scoped to a firewall.
 """
 
-from flask import Blueprint, render_template, request, jsonify, redirect, url_for, flash, Response
+from flask import Blueprint, render_template, request, jsonify, redirect, url_for, flash, Response, current_app
 from pathlib import Path
 import os
 import logging
@@ -81,6 +81,7 @@ def fw_settings_page(fw_id):
             if 'ssh_private_key' in request.form and request.form.get('ssh_private_key'):
                 settings.ssh_private_key = request.form.get('ssh_private_key')
             settings.ssh_sudo_enabled = request.form.get('ssh_sudo_enabled') == 'on'
+            ssh_keep_alive_was = settings.ssh_keep_alive
             settings.ssh_keep_alive = request.form.get('ssh_keep_alive') == 'on'
             settings.ssh_legacy_reload = request.form.get('ssh_legacy_reload') == 'on'
 
@@ -118,13 +119,46 @@ def fw_settings_page(fw_id):
             if 'trusted_ips' in request.form:
                 settings.trusted_ips = request.form.get('trusted_ips', '').strip()
 
-            if 'enforcement_enabled' in request.form:
+            # The enforcement checkbox + frequency live in the same <form>.
+            # Browsers don't send unchecked checkboxes, so we use the
+            # always-present frequency field to detect this form submission.
+            if 'enforcement_frequency_seconds' in request.form:
                 enforcement_was_enabled = settings.enforcement_enabled
                 settings.enforcement_enabled = request.form.get('enforcement_enabled') == 'on'
                 if not enforcement_was_enabled and settings.enforcement_enabled:
                     settings.config_monitoring_enabled = True
 
             settings_manager.save_settings(settings)
+
+            # Sync in-memory engine settings so changes take effect
+            # immediately (same as the dashboard API toggle does).
+            from dcm_pfsense_apt_manager.web.app import _fw_engines
+            engine = _fw_engines.get(fw_id)
+            if engine is not None:
+                engine.settings = settings_manager.load_settings()
+
+            # Manage persistent SSH session lifecycle when ssh_keep_alive changes
+            if settings.ssh_keep_alive != ssh_keep_alive_was:
+                try:
+                    from dcm_pfsense_apt_manager.core.ssh_session_manager import SSHSessionManager
+                    from flask import session as flask_session
+                    # Get or create the session manager singleton
+                    from dcm_pfsense_apt_manager.web.terminal_routes import _get_session_manager
+                    mgr = _get_session_manager()
+                    user_id = flask_session.get('user_id', 'system')
+                    if settings.ssh_keep_alive:
+                        # Turned ON — create persistent session
+                        mgr.ensure_persistent_session(fw_id, user_id)
+                        logger.info("Persistent SSH session created for fw=%s (ssh_keep_alive enabled)", fw_id)
+                    else:
+                        # Turned OFF — destroy persistent session
+                        persistent = mgr.get_persistent_session(fw_id)
+                        if persistent is not None:
+                            mgr.destroy_session(persistent.session_id)
+                            logger.info("Persistent SSH session destroyed for fw=%s (ssh_keep_alive disabled)", fw_id)
+                except Exception as e:
+                    logger.warning("Failed to manage persistent SSH session for fw=%s: %s", fw_id, e)
+
             flash('Settings updated successfully!', 'success')
             return redirect(url_for('fw.fw_settings_page', fw_id=fw_id))
 
@@ -850,6 +884,79 @@ def fw_get_diff(fw_id):
             'added_count': len(added), 'removed_count': len(removed),
             'unified_diff': diff, 'baseline_lines': bl, 'current_lines': cl,
             'changes_summary': {}
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)})
+
+
+@fw_bp.route('/api/diff/baselines', methods=['GET'])
+def fw_compare_baselines(fw_id):
+    """Compare two baselines for a specific firewall."""
+    import difflib, re
+
+    baseline1_id = request.args.get('baseline1')
+    baseline2_id = request.args.get('baseline2')
+
+    if not baseline1_id or not baseline2_id:
+        return jsonify({'success': False, 'error': 'Both baseline1 and baseline2 parameters required'})
+
+    deps = _get_app_deps()
+    ConfigurationManager = deps['ConfigurationManager']
+    firewall_registry = deps['firewall_registry']
+
+    try:
+        config_manager = ConfigurationManager(str(firewall_registry.get_baseline_dir(fw_id)))
+
+        baseline1 = config_manager.load_baseline(baseline1_id)
+        baseline2 = config_manager.load_baseline(baseline2_id)
+
+        baseline1_xml = baseline1.get('_raw_xml', '')
+        baseline2_xml = baseline2.get('_raw_xml', '')
+
+        if not baseline1_xml or not baseline2_xml:
+            return jsonify({'success': False, 'error': 'Raw XML not available for comparison'})
+
+        def normalize(line):
+            line = re.sub(r'<time>\d+</time>', '<time>TIMESTAMP</time>', line)
+            line = re.sub(r'<updated>\d+</updated>', '<updated>TIMESTAMP</updated>', line)
+            line = re.sub(r'<created>\d+</created>', '<created>TIMESTAMP</created>', line)
+            line = re.sub(r'<lastmod>\d+</lastmod>', '<lastmod>TIMESTAMP</lastmod>', line)
+            return line.strip()
+
+        def process(xml):
+            lines, in_rev = [], False
+            for line in xml.split('\n'):
+                line = line.strip()
+                if not line:
+                    continue
+                if '<revision>' in line.lower():
+                    in_rev = True
+                    continue
+                if '</revision>' in line.lower():
+                    in_rev = False
+                    continue
+                if in_rev:
+                    continue
+                lines.append(normalize(line))
+            return lines
+
+        lines1 = process(baseline1_xml)
+        lines2 = process(baseline2_xml)
+
+        diff = list(difflib.unified_diff(lines1, lines2, fromfile='Baseline 1', tofile='Baseline 2', lineterm=''))
+        detailed = list(difflib.Differ().compare(lines1, lines2))
+        added = [l for l in detailed if l.startswith('+ ')]
+        removed = [l for l in detailed if l.startswith('- ')]
+
+        return jsonify({
+            'success': True,
+            'has_changes': len(added) > 0 or len(removed) > 0,
+            'added_count': len(added),
+            'removed_count': len(removed),
+            'unified_diff': diff,
+            'baseline_lines': lines1,
+            'current_lines': lines2,
+            'changes_summary': {},
         })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})

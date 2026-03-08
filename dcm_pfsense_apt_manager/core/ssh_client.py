@@ -694,7 +694,122 @@ class PFSenseSSHClient:
             time.sleep(wait_secs)
             log_step("Configuration applied", success=True)
 
-            # Step 6: Clean up temp file
+            # Step 6: Sync user accounts from config.xml to FreeBSD system
+            # CRITICAL: pfSense stores password hashes in config.xml, but FreeBSD
+            # uses /etc/master.passwd for SSH auth. After restoring config.xml
+            # (which may contain different password hashes), we must sync the
+            # user accounts so SSH login works with the restored passwords.
+            #
+            # pfSsh.php often hangs after a config reload (still processing the
+            # service reload from step 5). So we MUST NOT rely on pfSsh.php here.
+            # Instead we use a direct shell approach:
+            # 1. Extract username + bcrypt hash from config.xml using grep/sed
+            # 2. Use FreeBSD's `pw usermod -H 0` to update /etc/master.passwd
+            # This is exactly what pfSense's local_user_set() does internally.
+            log_step("Syncing user accounts to system password database...")
+            sync_success = False
+            synced_count = 0
+
+            # Method 1: Pure shell — extract hashes from config.xml, apply via pw
+            # This avoids PHP entirely, which may be hung from the config reload.
+            # We extract <name> and <bcrypt-hash> pairs from the <user> blocks.
+            extract_cmd = (
+                "awk '/<user>/{u=\"\";h=\"\"} "
+                "/<name>/{gsub(/<[^>]*>/,\"\"); u=$1} "
+                "/<bcrypt-hash>/{gsub(/<[^>]*>/,\"\"); h=$1} "
+                "/<\\/user>/{if(u!=\"\" && h!=\"\") print u\":\"h}' "
+                "/cf/conf/config.xml"
+            )
+            stdout, stderr, exit_code = self.execute_command(extract_cmd, cmd_timeout=5)
+            if exit_code == 0 and stdout.strip():
+                for line in stdout.strip().split('\n'):
+                    line = line.strip()
+                    if ':' not in line:
+                        continue
+                    uname, uhash = line.split(':', 1)
+                    uname = uname.strip()
+                    uhash = uhash.strip()
+                    if not uname or not uhash:
+                        continue
+                    # pw usermod -H 0 reads the hash from stdin (fd 0)
+                    pw_cmd = f'echo \'{uhash}\' | pw usermod \'{uname}\' -H 0 2>&1'
+                    pw_out, pw_err, pw_exit = self.execute_command(pw_cmd, cmd_timeout=5)
+                    if pw_exit == 0:
+                        synced_count += 1
+                        logger.debug(f"Synced password for user: {uname}")
+                    else:
+                        # User might not exist in system yet, try creating
+                        logger.debug(f"pw usermod {uname} failed (exit={pw_exit}): {pw_out.strip()} {pw_err.strip()}")
+                if synced_count > 0:
+                    log_step(f"Synced {synced_count} user password(s) via pw usermod", success=True)
+                    sync_success = True
+                else:
+                    log_step("pw usermod failed for all users", success=False)
+            else:
+                logger.info(f"awk extraction failed: exit={exit_code} stderr={stderr.strip()[:200]}")
+
+            # Method 2: If awk failed, try a simpler grep+sed approach
+            if not sync_success:
+                log_step("Trying alternate extraction method...")
+                # Get list of users with bcrypt hashes using grep
+                grep_cmd = (
+                    "grep -A5 '<user>' /cf/conf/config.xml | "
+                    "grep -E '<name>|<bcrypt-hash>' | "
+                    "sed 's/.*<name>\\(.*\\)<\\/name>.*/NAME:\\1/' | "
+                    "sed 's/.*<bcrypt-hash>\\(.*\\)<\\/bcrypt-hash>.*/HASH:\\1/'"
+                )
+                stdout, stderr, exit_code = self.execute_command(grep_cmd, cmd_timeout=5)
+                if exit_code == 0 and stdout.strip():
+                    lines = stdout.strip().split('\n')
+                    current_name = None
+                    synced_count = 0
+                    for line in lines:
+                        line = line.strip()
+                        if line.startswith('NAME:'):
+                            current_name = line[5:].strip()
+                        elif line.startswith('HASH:') and current_name:
+                            current_hash = line[5:].strip()
+                            if current_name and current_hash:
+                                pw_cmd = f'echo \'{current_hash}\' | pw usermod \'{current_name}\' -H 0 2>&1'
+                                pw_out, pw_err, pw_exit = self.execute_command(pw_cmd, cmd_timeout=5)
+                                if pw_exit == 0:
+                                    synced_count += 1
+                                    logger.debug(f"Synced password for user: {current_name}")
+                            current_name = None
+                    if synced_count > 0:
+                        log_step(f"Synced {synced_count} user password(s) via pw usermod (method 2)", success=True)
+                        sync_success = True
+
+            # Method 3: Last resort — try PHP CLI (not pfSsh.php) with short timeout
+            # Only if shell methods failed (e.g., awk/grep not available)
+            if not sync_success:
+                log_step("Trying PHP CLI user sync (last resort)...")
+                sync_php = (
+                    "require_once('/etc/inc/config.inc'); "
+                    "require_once('/etc/inc/auth.inc'); "
+                    "global $config; "
+                    "if (is_array($config['system']['user'])) { "
+                    "  foreach ($config['system']['user'] as $u) { "
+                    "    local_user_set($u); "
+                    "  } "
+                    "} "
+                    "echo 'users_synced';"
+                )
+                stdout, stderr, exit_code = self.execute_command(
+                    f'/usr/local/bin/php -r "{sync_php}"', cmd_timeout=15
+                )
+                if exit_code == 0 and 'users_synced' in stdout:
+                    log_step("User accounts synced via PHP CLI", success=True)
+                    sync_success = True
+                else:
+                    logger.info(f"PHP CLI sync failed: exit={exit_code} stderr={stderr.strip()[:200]}")
+
+            if not sync_success:
+                log_step("Account sync failed — SSH may require manual password reset via pfSense GUI", success=False)
+                log_step("Hint: In pfSense GUI, edit the user and re-save to sync the password", success=False)
+                logger.warning("Failed to sync user accounts after config restore — SSH auth may use stale passwords")
+
+            # Step 7: Clean up temp file
             log_step("Cleaning up temporary files...")
             self.execute_command('rm -f /tmp/uploaded_config.xml')
             log_step("Cleanup complete", success=True)

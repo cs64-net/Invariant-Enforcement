@@ -6,11 +6,30 @@ for individual firewalls and in bulk. Results are served from the
 HealthCheckCache — no live network checks are triggered.
 """
 
-from flask import Blueprint, jsonify, current_app
+from flask import Blueprint, jsonify, current_app, session, request, redirect, url_for
 import logging
 
 health_check_bp = Blueprint('health_checks', __name__)
 logger = logging.getLogger(__name__)
+
+
+@health_check_bp.before_request
+def require_auth():
+    """Require session authentication for all health check routes."""
+    if not session.get('user_id'):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'Unauthorized access'}), 401
+        return redirect(url_for('auth.login'))
+
+
+@health_check_bp.before_request
+def require_auth():
+    """Require session authentication for all health check routes."""
+    from flask import session, redirect, url_for, request
+    if not session.get('user_id'):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'Unauthorized access'}), 401
+        return redirect(url_for('auth.login'))
 
 
 @health_check_bp.route('/api/health-checks', methods=['GET'])

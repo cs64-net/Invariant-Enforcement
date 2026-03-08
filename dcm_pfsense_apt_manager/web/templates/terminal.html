@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+
+{% block title %}Terminal — {{ fw_name }} ({{ fw_host }}){% endblock %}
+
+{% block extra_head %}
+<!-- xterm.js CSS -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* Full-screen terminal layout */
+    html, body {
+        height: 100%;
+        overflow: hidden;
+    }
+    body {
+        display: flex;
+        flex-direction: column;
+    }
+    .main-content {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        padding: 0 !important;
+        overflow: hidden;
+    }
+
+    /* Terminal header bar */
+    #terminalPageHeader {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.5rem 1rem;
+        background: #1a1d28;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        flex-shrink: 0;
+    }
+    .terminal-page-header-left {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.875rem;
+        color: rgba(255, 255, 255, 0.85);
+    }
+    .terminal-page-header-left i {
+        color: #667eea;
+    }
+    .terminal-page-fw-name {
+        font-weight: 600;
+    }
+    .terminal-page-fw-host {
+        font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', monospace;
+        font-size: 0.75rem;
+        color: rgba(255, 255, 255, 0.4);
+    }
+
+    /* Connection status indicator */
+    .terminal-status {
+        font-size: 0.75rem;
+        padding: 0.15rem 0.5rem;
+        border-radius: 3px;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+    .terminal-status i {
+        font-size: 0.5rem;
+        vertical-align: middle;
+    }
+    .terminal-status-connecting {
+        color: #ffc107;
+    }
+    .terminal-status-connected {
+        color: #28a745;
+    }
+    .terminal-status-disconnected {
+        color: #dc3545;
+    }
+
+    /* Full-screen xterm container */
+    #terminalContainer {
+        flex: 1;
+        background: #000;
+        overflow: hidden;
+    }
+
+    /* Hide footer for full-screen terminal */
+    .app-footer {
+        display: none !important;
+    }
+</style>
+{% endblock %}
+
+{% block navbar %}{% endblock %}
+
+{% block content %}
+<!-- Header bar with firewall info and connection status -->
+<div id="terminalPageHeader">
+    <div class="terminal-page-header-left">
+        <i class="bi bi-terminal"></i>
+        <span class="terminal-page-fw-name">{{ fw_name }}</span>
+        <span class="terminal-page-fw-host">{{ fw_host }}</span>
+    </div>
+    <span id="terminalStatusIndicator" class="terminal-status terminal-status-disconnected">
+        <i class="bi bi-circle-fill"></i>
+        <span id="terminalStatusText">Disconnected</span>
+    </span>
+</div>
+
+<!-- Full-screen xterm.js container -->
+<div id="terminalContainer"></div>
+{% endblock %}
+
+{% block extra_scripts %}
+<!-- xterm.js and fit addon -->
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+<!-- SocketIO -->
+<script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/dist/socket.io.min.js"></script>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Configuration variables for terminal.js
+    const TERMINAL_CONFIG = {
+        fwId: {{ fw_id|tojson }},
+        fwName: {{ fw_name|tojson }},
+        fwHost: {{ fw_host|tojson }},
+        csrfToken: {{ csrf_token|tojson }},
+        sessionMode: {{ session_mode|tojson }},
+        sessionId: {{ session_id|tojson }},
+        containerId: 'terminalContainer'
+    };
+</script>
+<!-- Terminal module — auto-initializes when TERMINAL_CONFIG is present -->
+<script src="/assets/terminal.js"></script>
+{% endblock %}

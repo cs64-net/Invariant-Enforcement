@@ -23,8 +23,20 @@
             </div>
             <div class="card-body">
                 {% if baselines %}
+                    <!-- Pagination controls (top) -->
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div class="text-muted small" id="baselinePageInfo"></div>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="text-muted small me-1 mb-0" for="baselinePerPage">Per page:</label>
+                            <select class="form-select form-select-sm" id="baselinePerPage" style="width:auto; background:rgba(255,255,255,0.06); border-color:rgba(255,255,255,0.1); color:#fff;" onchange="baselineGoToPage(1)">
+                                <option value="25">25</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                    </div>
                     <div class="table-responsive">
-                        <table class="table table-dark table-hover">
+                        <table class="table table-dark table-hover" id="baselineTable">
                             <thead>
                                 <tr>
                                     <th>Label</th>
@@ -34,9 +46,9 @@
                                     <th>Actions</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody id="baselineTableBody">
                                 {% for baseline in baselines %}
-                                    <tr>
+                                    <tr class="baseline-row">
                                         <td>
                                             <strong>{{ baseline.label }}</strong>
                                             <br>
@@ -78,6 +90,10 @@
                             </tbody>
                         </table>
                     </div>
+                    <!-- Pagination controls (bottom) -->
+                    <nav id="baselinePagination" class="d-flex justify-content-center">
+                        <ul class="pagination pagination-sm mb-0" id="baselinePaginationList"></ul>
+                    </nav>
                 {% else %}
                     <div class="text-center py-5">
                         <i class="bi bi-inbox display-1 text-muted"></i>
@@ -148,6 +164,100 @@
 {% endblock %}
 
 {% block extra_js %}
+<script>
+    // ── Client-side pagination for baselines ──
+    var _blCurrentPage = 1;
+
+    function _blGetPerPage() {
+        var sel = document.getElementById('baselinePerPage');
+        return sel ? parseInt(sel.value) || 25 : 25;
+    }
+
+    function baselineGoToPage(page) {
+        var rows = document.querySelectorAll('#baselineTableBody .baseline-row');
+        var perPage = _blGetPerPage();
+        var totalRows = rows.length;
+        var totalPages = Math.max(1, Math.ceil(totalRows / perPage));
+        page = Math.max(1, Math.min(page, totalPages));
+        _blCurrentPage = page;
+
+        var start = (page - 1) * perPage;
+        var end = start + perPage;
+
+        rows.forEach(function(row, i) {
+            row.style.display = (i >= start && i < end) ? '' : 'none';
+        });
+
+        // Update info text
+        var info = document.getElementById('baselinePageInfo');
+        if (info) {
+            var showStart = totalRows === 0 ? 0 : start + 1;
+            var showEnd = Math.min(end, totalRows);
+            info.textContent = 'Showing ' + showStart + '–' + showEnd + ' of ' + totalRows + ' baselines';
+        }
+
+        // Build pagination buttons
+        var ul = document.getElementById('baselinePaginationList');
+        if (!ul) return;
+        ul.innerHTML = '';
+
+        if (totalPages <= 1) return;
+
+        // Prev
+        var prevLi = document.createElement('li');
+        prevLi.className = 'page-item' + (page === 1 ? ' disabled' : '');
+        prevLi.innerHTML = '<a class="page-link" href="javascript:void(0)" onclick="baselineGoToPage(' + (page - 1) + ')" style="background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:#fff;">&laquo;</a>';
+        ul.appendChild(prevLi);
+
+        // Page numbers (show max 7 around current)
+        var startP = Math.max(1, page - 3);
+        var endP = Math.min(totalPages, page + 3);
+        if (startP > 1) {
+            ul.appendChild(_blPageBtn(1, page));
+            if (startP > 2) {
+                var dots = document.createElement('li');
+                dots.className = 'page-item disabled';
+                dots.innerHTML = '<span class="page-link" style="background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:rgba(255,255,255,0.4);">…</span>';
+                ul.appendChild(dots);
+            }
+        }
+        for (var p = startP; p <= endP; p++) {
+            ul.appendChild(_blPageBtn(p, page));
+        }
+        if (endP < totalPages) {
+            if (endP < totalPages - 1) {
+                var dots2 = document.createElement('li');
+                dots2.className = 'page-item disabled';
+                dots2.innerHTML = '<span class="page-link" style="background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:rgba(255,255,255,0.4);">…</span>';
+                ul.appendChild(dots2);
+            }
+            ul.appendChild(_blPageBtn(totalPages, page));
+        }
+
+        // Next
+        var nextLi = document.createElement('li');
+        nextLi.className = 'page-item' + (page === totalPages ? ' disabled' : '');
+        nextLi.innerHTML = '<a class="page-link" href="javascript:void(0)" onclick="baselineGoToPage(' + (page + 1) + ')" style="background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:#fff;">&raquo;</a>';
+        ul.appendChild(nextLi);
+    }
+
+    function _blPageBtn(num, current) {
+        var li = document.createElement('li');
+        li.className = 'page-item' + (num === current ? ' active' : '');
+        var style = num === current
+            ? 'background:linear-gradient(135deg,#667eea,#764ba2);border-color:#667eea;color:#fff;'
+            : 'background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:#fff;';
+        li.innerHTML = '<a class="page-link" href="javascript:void(0)" onclick="baselineGoToPage(' + num + ')" style="' + style + '">' + num + '</a>';
+        return li;
+    }
+
+    // Initialize pagination on page load
+    document.addEventListener('DOMContentLoaded', function() {
+        if (document.getElementById('baselineTableBody')) {
+            baselineGoToPage(1);
+        }
+    });
+</script>
 <script>
     // Override fetch to automatically prefix API calls with the firewall scope
     const _baselineOriginalFetch = window.fetch;

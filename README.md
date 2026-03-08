@@ -1,92 +1,109 @@
-# PFSense APT Manager
+<p align="center"><img src="static/logo.svg" alt="Invariant Enforcement" width="120"></p>
+<h1 align="center">Invariant Enforcement</h1>
+<p align="center"><strong>Part of the Cyber Membrane Suite</strong></p>
+<p align="center">Multi-firewall configuration enforcement that continuously monitors for unauthorised changes, automatically reverts them to a known-good baseline, monitors active sessions, and hardens your perimeter — currently supporting pfSense with more platforms planned.</p>
 
+---
 
-<img src="images/dashboard.jpeg" alt="DCM PFSense Dashboard" width="800">
+## Screenshots
 
-A security application that monitors PFSense firewall configurations for unauthorized changes and automatically reverts them to a known good baseline. Designed to protect against Advanced Persistent Threats (APTs) that may attempt to modify firewall rules. 
-## Features
+| Dashboard | Scan Feature |
+|:-:|:-:|
+| ![Dashboard](demo/demo1-maindashboard.png) | ![Scan Feature](demo/demo2-scanfeature.png) |
+| Change Log | Live Sessions & Baseline |
+|:-:|:-:|
+| ![Change Log](demo/demo3-changelog.png) | ![Live Sessions & Baseline](demo/demo4-liveSessions-baseline.png) |
 
-- **Configuration Monitoring** - Continuously monitors PFSense configurations for unauthorized changes
-- **Automatic Enforcement** - Automatically reverts unauthorized changes via SSH (recommended) or Web API
-- **Web Dashboard** - Modern web interface for management and monitoring
-- **Hardening Tools** - Built-in security hardening capabilities:
-  - Active session monitoring (Web GUI & SSH)
-  - System user auditing against known-good baseline
-  - PHP file integrity checking
-  - Firewall rule locking
-- **Syslog Integration** - Send logs to external SIEM with configurable log levels
-- **Comprehensive Logging** - Detailed audit trail of all configuration changes
-- **Alerts with sounds to make team aware of changes 
+<p align="center"><img src="demo/demo5-hardening.png" alt="Hardening" width="700"></p>
 
-## Quick Start
+---
+
+## Key Features
+
+- **Automatic Configuration Enforcement** — Detects unauthorised config changes and reverts them to baseline via SSH, Web, or API
+- **Multi-Firewall Management** — Central dashboard to manage, monitor, and enforce across multiple firewalls simultaneously
+- **Web-Based SSH Terminal** — Browser-based terminal with persistent sessions that survive page refreshes and reattach on reconnect
+- **Session Monitoring & Enforcement** — Real-time detection of active SSH and Web GUI sessions with optional auto-blocking of untrusted connections
+- **Connection Manager** — Persistent SSH connections with keep-alive, automatic reconnection, failure cooldown, and credential fallback
+- **Security Hardening** — System user auditing, PHP file integrity checks, firewall rule locking, and active session monitoring
+- **Diff Viewer** — Side-by-side comparison of exactly what changed between scans
+- **Baseline Management** — Capture, label, and switch between multiple known-good configuration snapshots
+- **Sound & Notification Alerts** — Audible alerts and modal notifications for drift detection, remediation, and new sessions
+- **Syslog / SIEM Integration** — Forward events to external logging infrastructure with configurable levels
+- **Audit Logging** — Full trail of all configuration changes, enforcement actions, and session events
+- **Background Task Queue** — Concurrent task execution with configurable workers, queue size, and timeouts
+
+## Supported Devices
+
+| Device | Status |
+|---|---|
+| pfSense | Supported |
+| OPNsense | Planned |
+| Fortinet FortiGate | Planned |
+
+## Quick Start (Docker)
 
 ```bash
 # Clone the repository
-git clone https://github.com/cs64-net/dcm_pfsense_apt_manager.git
-cd dcm-pfsense-apt-manager
+git clone https://github.com/cs64-net/dcm_pfsense_apt_manager.git && cd dcm_pfsense_apt_manager
 
-# Start with Docker
-docker-compose up -d
+# Start
+docker compose up -d
 
-# Access web interface
-open http://localhost:8080
+# Access the dashboard
+open http://localhost:8001
 ```
 
-**Default credentials:** `admin` / `admin`
+Default credentials: `admin` / `admin` — you'll be prompted to change the password on first login.
 
-## Initial Setup
+## Docker Compose
 
-1. Navigate to **Settings** in the web interface
-2. Enter your PFSense firewall details:
-   - Host (IP address)
-   - Username & Password
-   - SSH credentials (recommended for enforcement)
-3. Go to **Baseline** and capture your first baseline configuration
-4. Enable **Enforcement Mode** to automatically revert unauthorized changes
+```yaml
+services:
+  invariant-enforcement:
+    build: .
+    container_name: invariant_enforcement
+    ports:
+      - "${WEB_PORT:-8001}:8001"
+    volumes:
+      - invariant-data:/data
+      - invariant-config:/app/config
+      - ./logs:/app/logs
+    environment:
+      - DCM_DATA_DIR=${DCM_DATA_DIR:-/data}
+      - FLASK_ENV=${FLASK_ENV:-production}
+    command: python web.py
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8001/api/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  invariant-data:
+  invariant-config:
+```
+
+## Manual Setup
+
+```bash
+pip install -r requirements.txt
+python web.py
+```
+
+Runs on `http://localhost:8001`.
 
 ## Configuration
 
+| Variable | Default | Description |
+|---|---|---|
+| `DCM_DATA_DIR` | `~/.dcm-apt-manager` | Data directory for configs, baselines, and logs |
+| `WEB_PORT` | `8001` | Host port mapping for Docker |
+| `FLASK_ENV` | `production` | Flask environment |
 
-### Enforcement Methods
+---
 
-- **SSH (Recommended)** - Direct config restoration via SSH. Requires SSH access to PFSense. SSH Password or SSH Key supported
-- **Web API** - Uses PFSense web interface. Fallback if SSH unavailable.
-
-SSH credentials will automatically fall back to PFSense web credentials if not separately configured.
-
-## Architecture
-
-```
-┌─────────────────────────────────────────┐
-│         Web Interface (Flask)           │
-│  Dashboard | Baseline | Logs | Settings │
-└─────────────────────────────────────────┘
-                    │
-┌─────────────────────────────────────────┐
-│         Monitoring Engine               │
-│  Change Detection | Auto-Enforcement    │
-└─────────────────────────────────────────┘
-                    │
-┌─────────────────────────────────────────┐
-│      PFSense Integration Layer          │
-│     SSH Client | Web Scraper            │
-└─────────────────────────────────────────┘
-```
-
-## Docker Services
-
-| Service | Description | Port |
-|---------|-------------|------|
-| `dcm-web` | Web interface | 8080 |
-| `dcm-monitor` | Background monitoring daemon | - |
-
-## Security Notes
-
-- Change default credentials immediately in production
-- SSH method is recommended for enforcement (more reliable)
-- All credentials are encrypted at rest
-- Configuration files secured with restricted permissions
-
-## License
-
-Copyright © 2024 - Designed by Jordan I - 6 Cyber ®
+<p align="center"><strong>Lab Edition</strong> — Not for commercial use.<br>
+Copyright © 2024 — Designed by Jordan I — 6 Cyber ®</p>
