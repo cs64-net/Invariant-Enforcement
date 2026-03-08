@@ -106,4 +106,3 @@ Runs on `http://localhost:8001`.
 ---
 
 <p align="center"><strong>Lab Edition</strong> — Not for commercial use.<br>
-Copyright © 2024 — Designed by Jordan I — 6 Cyber ®</p>
